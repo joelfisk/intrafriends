@@ -264,6 +264,17 @@ textarea:focus:not(:focus-visible) { outline: none; }
 .event-invite-form { display: flex; gap: 8px; }
 .event-invite-form input { flex: 1; min-width: 0; height: 42px; border: 1px solid #dce2ee; border-radius: 8px; padding: 0 12px; }
 .event-invite-message { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+#event-dialog { overflow-wrap: anywhere; }
+#event-dialog .dialog-close, .event-invite-form button, .event-attendee span:last-child { flex-shrink: 0; }
+#event-dialog .event-date-row > div, #event-dialog input { min-width: 0; }
+#event-dialog .event-details-view { padding: 0; }
+#event-dialog .event-invite-wrap label { margin-top: 0; }
+#event-dialog .event-invite-message { line-height: 1.5; }
+@media (max-width: 440px) {
+  #event-dialog .event-date-row { grid-template-columns: 1fr; gap: 0; }
+  .event-invite-form { flex-direction: column; }
+  #event-dialog .event-dialog-actions > button { flex: 1 1 auto; }
+}
 .event-attendees:empty { display: none; }
 .event-attendees strong { display: block; margin-bottom: 7px; font-size: 12px; }
 .event-attendee-list { display: grid; gap: 5px; }

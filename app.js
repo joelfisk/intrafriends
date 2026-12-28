@@ -752,11 +752,7 @@ async function loadPersonalNotifications() {
         $('#notification-button').setAttribute('aria-expanded', 'false');
         if (item.kind === 'calendar') {
           showPage('calendar');
-          await calendarPage.loadMonth();
-          setTimeout(() => {
-            const eventButton = [...document.querySelectorAll('.calendar-event-chip, .agenda-event-summary')].find((button) => button.textContent.includes(item.event_title));
-            if (eventButton) eventButton.click();
-          }, 50);
+          await calendarPage.openById(item.event_id);
         } else {
           showPage('feed');
           await loadFeed();

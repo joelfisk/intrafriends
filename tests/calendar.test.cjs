@@ -17,6 +17,7 @@ class Element {
     this.open = false;
     this._text = '';
     this.classList = {
+      toggle: (name, force) => this.toggleClass(name, force),
       add: (name) => this.toggleClass(name, true),
       remove: (name) => this.toggleClass(name, false),
       contains: (name) => this.className.split(/\s+/).includes(name)
@@ -28,10 +29,11 @@ class Element {
     this.className = [...classes].join(' ');
   }
   append(...children) { children.forEach((child) => { child.parent = this; this.children.push(child); }); }
-  replaceChildren(...children) { this.children = []; this.append(...children); }
+  replaceChildren(...children) { this._text = ''; this.children = []; this.append(...children); }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text || this.children.map((child) => child.textContent).join(''); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name]; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   focus() {}
@@ -49,7 +51,7 @@ function find(element, predicate) {
 }
 
 async function setup({ initialEvents = [], failLoad = false, userId = 'user-1' } = {}) {
-  const ids = ['#calendar-grid', '#calendar-month', '#calendar-agenda-heading', '#calendar-agenda-list', '#event-dialog', '#event-form', '#event-fields', '#event-details-view', '#event-title', '#event-date', '#event-time', '#event-details', '#event-save', '#event-cancel', '#event-edit', '#event-delete', '#event-error', '#event-detail-date', '#event-detail-description', '#event-detail-author', '#event-dialog-title', '#event-close', '#calendar-prev', '#calendar-next', '#calendar-today', '#calendar-add', '#calendar-agenda-add', '#calendar-error'];
+  const ids = ['#calendar-grid', '#calendar-month', '#calendar-agenda-heading', '#calendar-agenda-list', '#event-dialog', '#event-form', '#event-details-view', '#event-title', '#event-date', '#event-time', '#event-details', '#event-save', '#event-cancel', '#event-edit', '#event-delete', '#event-error', '#event-detail-date', '#event-detail-description', '#event-detail-author', '#event-dialog-title', '#event-close', '#calendar-prev', '#calendar-next', '#calendar-today', '#calendar-add', '#calendar-agenda-add', '#calendar-error'];
   const elements = new Map(ids.map((id) => [id, new Element(id === '#event-dialog' ? 'dialog' : 'div')]));
   const events = initialEvents.map((event) => ({ ...event }));
   const inserts = [];
@@ -195,7 +197,7 @@ test('händelse från annan medlem visas men saknar redigeringsknappar', async (
   await click(find(elements.get('#calendar-grid'), (el) => el.className === 'calendar-event-chip'));
   assert.equal(elements.get('#event-edit').hidden, true);
   assert.equal(elements.get('#event-delete').hidden, true);
-  assert.equal(elements.get('#event-fields').hidden, true);
+  assert.equal(elements.get('#event-form').hidden, true);
   assert.match(elements.get('#event-dialog-title').textContent, /Födelsedag/);
   assert.match(elements.get('#event-detail-date').textContent, /10:00/);
 });
@@ -215,4 +217,81 @@ test('saknad kalendertabell visar instruktion om databasen', async () => {
   const { elements } = await setup({ failLoad: true });
   assert.equal(elements.get('#calendar-error').hidden, false);
   assert.match(elements.get('#calendar-error').textContent, /SQL-fråga/);
+});
+
+test('medlem ser andras svar och kan ändra sitt eget svar', async () => {
+  const { elements, client, calendar } = await setup();
+  await click(elements.get('#calendar-add'));
+  elements.get('#event-title').value = 'Fika';
+  await elements.get('#event-form').fire('submit');
+  const replies = [{ user_id: 'other', user_name: 'Kim', response: 'maybe' }];
+  const statuses = [];
+  client.from = (table) => ({
+    select: () => ({ eq: () => ({ data: table === 'calendar_rsvps' ? replies : [] }) }),
+    upsert(row, options) {
+      assert.equal(options.onConflict, 'event_id,user_id');
+      replies[1] = row;
+      return {};
+    },
+    update: ({ status }) => ({ eq: () => ({ eq: () => { statuses.push(status); return {}; } }) })
+  });
+  calendar.setContext(client, { id: 'guest', email: 'guest@example.org' });
+  const group = elements.get('#event-rsvp');
+  const buttons = ['yes', 'no'].map((rsvp) => {
+    const button = new Element('button');
+    button.dataset = { rsvp };
+    button.closest = () => button;
+    return button;
+  });
+  group.querySelectorAll = () => buttons;
+  await click(find(elements.get('#calendar-grid'), (el) => el.className === 'calendar-event-chip'));
+  assert.equal(elements.get('#event-invite-wrap').hidden, true);
+  for (const target of buttons) await group.fire('click', { target });
+  assert.deepEqual(statuses, ['accepted', 'declined']);
+  assert.equal(buttons[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(buttons[0].getAttribute('aria-pressed'), 'false');
+  assert.match(elements.get('#event-attendees').textContent, /KimKanskeguest@example.orgNej/);
+});
+
+test('misslyckad inbjudan kan skickas igen utan att skapa en ny händelse', async () => {
+  const { elements, client, events } = await setup();
+  const original = client.from;
+  const rows = [];
+  let failed = false;
+  client.from = (table) => table === 'calendar_events' ? original() : {
+    select: () => ({ eq: () => ({ data: table === 'calendar_invitations' ? rows : [] }) }),
+    insert: (values) => ({ select() {
+      if (!failed) { failed = true; return { error: new Error() }; }
+      rows.push(...values.map((row) => ({ ...row, status: 'pending', invitee_id: 'guest' })));
+      return { data: rows };
+    } })
+  };
+  await click(elements.get('#calendar-add'));
+  elements.get('#event-title').value = 'Fika';
+  elements.get('#event-create-invites').value = 'Kim@example.org, kim@example.org';
+  await elements.get('#event-form').fire('submit');
+  assert.equal(elements.get('#event-invite-wrap').hidden, false);
+  assert.match(elements.get('#event-invite-message').textContent, /sparades/);
+  const form = elements.get('#event-invite-form');
+  form.querySelector = () => new Element('button');
+  await form.fire('submit');
+  assert.equal(events.length, 1);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].event_id, events[0].id);
+  assert.match(elements.get('#event-attendees').textContent, /kim@example.orgInbjuden/);
+});
+
+test('notis öppnar rätt händelse i en annan månad även med samma rubrik', async () => {
+  const event = { event_date: '2035-05-02', title: 'Fika', created_by: 'other', creator_name: 'Kim' };
+  const { calendar, client, elements } = await setup({ initialEvents: [
+    { ...event, id: 'a', details: 'Första' }, { ...event, id: 'b', details: 'Andra' }
+  ] });
+  const original = client.from;
+  client.from = () => ({
+    select: (fields) => fields === 'event_date'
+      ? { eq: (_, id) => ({ maybeSingle: () => ({ data: id === 'b' ? event : null }) }) }
+      : original().select()
+  });
+  await calendar.openById('b');
+  assert.equal(elements.get('#event-detail-description').textContent, 'Andra');
 });

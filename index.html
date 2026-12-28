@@ -115,7 +115,7 @@
       </div>
     </section>
     <dialog id="event-dialog" class="event-dialog">
-      <form id="event-form" class="event-form">
+      <div class="event-form">
         <div class="event-dialog-heading"><div><p class="eyebrow">KALENDER</p><h2 id="event-dialog-title">Ny händelse</h2></div><button id="event-close" class="dialog-close" type="button" aria-label="Stäng">×</button></div>
         <div id="event-details-view" class="event-details-view" hidden>
           <p id="event-detail-date" class="event-detail-date"></p>
@@ -130,25 +130,31 @@
             </div>
           </div>
           <div id="event-invite-wrap" class="event-invite-wrap" hidden>
-            <strong>Bjud in någon</strong>
+            <label for="event-invite-email">Bjud in medlemmar</label>
             <form id="event-invite-form" class="event-invite-form">
-              <input id="event-invite-email" type="email" placeholder="vän@exempel.se" autocomplete="email" required>
+              <input id="event-invite-email" type="email" placeholder="vän@exempel.se" autocomplete="off" multiple required>
               <button type="submit" class="secondary-button">Bjud in</button>
             </form>
+            <p class="event-invite-message">Ange medlemmarnas e-postadresser med komma emellan. De får en notis på intranätet.</p>
             <p id="event-invite-message" class="event-invite-message" aria-live="polite" hidden></p>
           </div>
-          <div id="event-attendees" class="event-attendees"></div>
+          <div id="event-attendees" class="event-attendees" aria-live="polite"></div>
         </div>
-        <div id="event-fields">
+        <form id="event-form">
           <label for="event-title">Vad händer?</label>
           <input id="event-title" name="title" type="text" maxlength="120" placeholder="Till exempel: spelkväll" required>
           <div class="event-date-row"><div><label for="event-date">Datum</label><input id="event-date" name="date" type="date" required></div><div><label for="event-time">Tid <span>(valfritt)</span></label><input id="event-time" name="time" type="time"></div></div>
           <label for="event-details">Mer information <span>(valfritt)</span></label>
           <textarea id="event-details" name="details" maxlength="1000" rows="3" placeholder="Plats, tider eller annat att veta"></textarea>
-        </div>
+          <div id="event-create-invite-wrap">
+            <label for="event-create-invites">Bjud in medlemmar <span>(valfritt)</span></label>
+            <input id="event-create-invites" type="email" multiple autocomplete="off" placeholder="anna@exempel.se, kim@exempel.se">
+            <p class="event-invite-message">Separera adresser med komma. Medlemmarna får en notis på intranätet när du sparar.</p>
+          </div>
+        </form>
         <p id="event-error" class="form-message" role="alert" hidden></p>
-        <div class="event-dialog-actions"><button id="event-delete" class="danger-button" type="button" hidden>Ta bort</button><button id="event-edit" class="secondary-button" type="button" hidden>Redigera</button><button id="event-cancel" class="secondary-button" type="button">Avbryt</button><button id="event-save" class="primary-button" type="submit">Spara händelse</button></div>
-      </form>
+        <div class="event-dialog-actions"><button id="event-delete" class="danger-button" type="button" hidden>Ta bort</button><button id="event-edit" class="secondary-button" type="button" hidden>Redigera</button><button id="event-cancel" class="secondary-button" type="button">Avbryt</button><button id="event-save" form="event-form" class="primary-button" type="submit">Spara händelse</button></div>
+      </div>
     </dialog>
     <dialog id="film-dialog" class="event-dialog film-dialog">
       <form id="film-form" class="event-form">

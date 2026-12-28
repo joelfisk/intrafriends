@@ -58,8 +58,10 @@ async function setup(posts, updateResult = { data: { id: 1, content: 'Ändrad te
   const removedImages = [];
   const user = { id: 'my-id', email: 'me@example.com' };
   const client = {
+    rpc: options.rpc,
     auth: { onAuthStateChange(callback) { callback('INITIAL_SESSION', { user }); } },
-    from() {
+    from(table) {
+      if (options.social?.[table]) return options.social[table];
       return {
         select() { return { order() { return { limit: async () => ({ data: posts, error: null }) }; } }; },
         async insert(value) { insertions.push(value); return { error: null }; },
@@ -106,6 +108,8 @@ async function setup(posts, updateResult = { data: { id: 1, content: 'Ändrad te
       APP_CONFIG: { supabaseUrl: 'https://example.com', supabaseAnonKey: 'public' },
       supabase: { createClient: () => client },
       confirm: () => options.confirm !== false,
+      setTimeout: options.schedule,
+      clearTimeout() {},
       HmtRichText: {
         create({ className }) {
           const input = new Element('textarea');
@@ -401,4 +405,110 @@ test('bild och text kan inte tas bort samtidigt utan att inlägget raderas', asy
   await form.fire('submit');
   assert.equal(updates.length, 0);
   assert.match(find(form, (el) => el.className === 'form-message').textContent, /Skriv något eller välj en bild/);
+});
+
+test('Snapchat-post sparas med serverns tidsgräns och nästa inlägg blir vanligt', async () => {
+  const calls = [];
+  const { elements, insertions } = await setup([], undefined, {
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: { expires_at: new Date(Date.now() + 43200000).toISOString() } };
+    }
+  });
+  const input = find(elements.get('#post-editor'), (el) => el.tagName === 'textarea');
+  input.value = 'Tillfälligt';
+  elements.get('#post-snap').checked = true;
+  await elements.get('#post-form').fire('submit');
+  assert.equal(calls[0].name, 'hmt_save_snap');
+  assert.equal(calls[0].args.body_text, 'Tillfälligt');
+  assert.equal(calls[0].args.expires_at, undefined);
+  assert.equal(elements.get('#post-snap').checked, false);
+  assert.equal(insertions.length, 0);
+  input.value = 'Vanligt';
+  await elements.get('#post-form').fire('submit');
+  assert.equal(insertions[0].content, 'Vanligt');
+});
+
+test('saknad Snapchat-funktion skapar aldrig ett permanent inlägg', async () => {
+  const { elements, insertions } = await setup([], undefined, { rpc: async () => ({ error: { code: 'PGRST202' } }) });
+  const input = find(elements.get('#post-editor'), (el) => el.tagName === 'textarea');
+  input.value = 'Tillfälligt';
+  elements.get('#post-snap').checked = true;
+  await elements.get('#post-form').fire('submit');
+  assert.equal(insertions.length, 0);
+  assert.equal(input.value, 'Tillfälligt');
+  assert.equal(elements.get('#post-snap').checked, true);
+  assert.match(elements.get('#post-error').textContent, /supabase-snapchat.sql/);
+});
+
+test('utgångna inlägg filtreras bort och öppna flöden städas vid tidsgränsen', async () => {
+  let expire;
+  const { feed } = await setup([
+    { ...ownPost, id: 2, expires_at: new Date(Date.now() - 60000).toISOString() },
+    { ...ownPost, id: 3, expires_at: new Date(Date.now() + 60000).toISOString() },
+    ownPost
+  ], undefined, { schedule(callback) { expire = callback; } });
+  const cards = feed.querySelectorAll('.post-card');
+  assert.equal(cards.length, 2);
+  assert.ok(find(cards[0], (el) => el.className === 'snap-expiry'));
+  cards[0].expiration = Date.now() - 1;
+  expire();
+  assert.deepEqual(feed.querySelectorAll('.post-card'), [cards[1]]);
+});
+
+
+function feedSocial(comments, likes = [], history = []) {
+  const sources = {};
+  for (const [table, data] of Object.entries({ post_comments: comments, post_likes: likes, post_comment_history: history })) {
+    sources[table] = { select() { return this; }, in() { return this; }, eq() { return this; }, order() { return this; }, data };
+  }
+  return sources;
+}
+
+test('hjärtlistan visar användarna utan att ändra egna reaktioner', async () => {
+  const { feed, insertions, deletions } = await setup([ownPost], undefined, {
+    social: feedSocial([], [
+      { post_id: 1, user_id: 'my-id', actor_name: 'Kim' },
+      { post_id: 1, user_id: 'other', actor_name: 'Anna' }
+    ])
+  });
+  const button = find(feed, el => el.className === 'reactor-toggle');
+  const list = find(feed, el => el.className === 'reactor-list');
+  assert.equal(list.hidden, true);
+  await button.fire('click');
+  assert.equal(list.hidden, false);
+  assert.deepEqual(list.children.map(el => el.textContent), ['Kim (du)', 'Anna']);
+  await button.fire('click');
+  assert.equal(list.hidden, true);
+  assert.equal(insertions.length + deletions.length, 0);
+});
+
+test('bara egna kommentarer kan ändras och historiken visar tidigare text', async () => {
+  const mine = { id: 8, post_id: 1, author_id: 'my-id', author_name: 'Kim', content: 'Före', revision: 0 };
+  const social = feedSocial([mine, { ...mine, id: 9, author_id: 'other' }], [], [
+    { revision: 0, content: 'Före', written_at: ownPost.created_at }
+  ]);
+  const filters = [];
+  social.post_comments.update = (value) => ({
+    eq(key, val) { filters.push([key, val]); return this; },
+    select() { return this; },
+    maybeSingle() { return { data: { ...value, revision: 1 } }; }
+  });
+  const { feed } = await setup([ownPost], undefined, { social });
+  const [first, second] = find(feed, el => el.className === 'comment-list').children;
+  assert.equal(find(second, el => el.className === 'comment-edit'), undefined);
+  await find(first, el => el.className === 'comment-edit').fire('click');
+  const editor = find(first, el => el.className === 'comment-editor');
+  editor.children[0].value = '    ';
+  await editor.fire('submit');
+  assert.equal(filters.length, 0);
+  editor.children[0].value = 'Efter';
+  await editor.fire('submit');
+  assert.deepEqual(filters, [['id', 8], ['author_id', 'my-id'], ['revision', 0]]);
+  assert.equal(find(first, el => el.tagName === 'p').textContent, 'Efter');
+  const history = find(first, el => el.tagName === 'details');
+  assert.equal(history.hidden, false);
+  history.open = true;
+  await history.fire('toggle');
+  assert.equal(find(history, el => el.tagName === 'p').textContent, 'Före');
 });

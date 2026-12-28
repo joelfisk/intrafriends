@@ -8,6 +8,8 @@ const setupView = $('#setup-view');
 const accountMenu = $('#account-menu');
 const headerNote = $('#header-note');
 const imageInput = $('#post-image');
+const snapOption = $('#post-snap');
+let expiryTimer;
 const composerEditor = window.HmtRichText.create({ label: 'Vad vill du dela?', placeholder: 'Vad händer?' });
 $('#post-editor').append(composerEditor.element);
 const calendarPage = window.HmtCalendar;
@@ -99,6 +101,48 @@ async function removeStoredImage(path) {
   }
 }
 
+async function saveSnap(content, spans, file, post, removeImage = false) {
+  let imageData = removeImage ? '' : null;
+  if (file) {
+    if (!validImage(file)) throw new Error('Invalid image');
+    imageData = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+  const { data, error } = await supabase.rpc('hmt_save_snap', {
+    body_text: content, spans, image_data: imageData,
+    target_id: post?.id ?? null, expected_revision: post?.revision ?? null
+  });
+  if (error || !data?.expires_at) throw error || new Error('Missing expiration');
+  return { ...data, image_url: imageData ?? post?.image_url };
+}
+
+function checkExpiration() {
+  window.clearTimeout?.(expiryTimer);
+  const now = Date.now();
+  let next = Infinity;
+  let removed = false;
+  for (const card of $('#feed').querySelectorAll('.post-card')) {
+    if (!card.expiration) continue;
+    if (card.expiration <= now) {
+      card.clearPreview?.();
+      card.remove();
+      removed = true;
+    } else next = Math.min(next, card.expiration);
+  }
+  if (removed) {
+    updateFeedSummary();
+    loadPersonalNotifications();
+  }
+  if (Number.isFinite(next)) expiryTimer = window.setTimeout(checkExpiration, next - now);
+}
+
+document.addEventListener?.('visibilitychange', checkExpiration);
+window.addEventListener?.('pageshow', checkExpiration);
+
 function sameImage(query, path) {
   return path ? query.eq('image_path', path) : query.is('image_path', null);
 }
@@ -184,9 +228,11 @@ function addPostEditor(card, top, post, text, image) {
     editPreviewUrl = undefined;
   }
 
+  card.clearPreview = clearPreview;
+
   function updateImageControls() {
     const newImage = Boolean(fileInput.files[0]);
-    const hasImage = newImage || Boolean(post.image_path && !removeExisting);
+    const hasImage = newImage || Boolean((post.image_path || post.has_snap_image) && !removeExisting);
     const imageSrc = newImage ? editPreviewUrl : hasImage ? post.image_url : null;
     imageFrame.hidden = !hasImage;
     preview.hidden = !imageSrc;
@@ -194,8 +240,8 @@ function addPostEditor(card, top, post, text, image) {
     if (imageSrc) preview.src = imageSrc;
     else preview.removeAttribute('src');
     imageLabelText.textContent = hasImage ? 'Byt bild' : 'Lägg till bild';
-    restoreImage.hidden = !post.image_path || (!newImage && !removeExisting);
-    imageState.textContent = newImage ? 'Den nya bilden visas när du sparar.' : removeExisting && post.image_path ? 'Bilden tas bort när du sparar.' : !hasImage ? 'Ingen bild vald.' : '';
+    restoreImage.hidden = !(post.image_path || post.has_snap_image) || (!newImage && !removeExisting);
+    imageState.textContent = newImage ? 'Den nya bilden visas när du sparar.' : removeExisting && (post.image_path || post.has_snap_image) ? 'Bilden tas bort när du sparar.' : !hasImage ? 'Ingen bild vald.' : '';
     imageState.hidden = !imageState.textContent;
   }
 
@@ -278,7 +324,7 @@ function addPostEditor(card, top, post, text, image) {
   });
   removeImage.addEventListener('click', () => {
     clearPreview();
-    removeExisting = Boolean(post.image_path);
+    removeExisting = Boolean(post.image_path || post.has_snap_image);
     showError(message, '');
     updateImageControls();
     if (!restoreImage.hidden) restoreImage.focus();
@@ -298,13 +344,23 @@ function addPostEditor(card, top, post, text, image) {
     const oldImage = post.image_path;
     showError(message, '');
     if (file && !validImage(file)) return showError(message, 'Välj en JPG, PNG, WebP eller GIF som är högst 5 MB.');
-    if (!content.trim() && !file && (!oldImage || removeExisting)) return showError(message, 'Skriv något eller välj en bild innan du sparar.');
+    if (!content.trim() && !file && (!(oldImage || post.has_snap_image) || removeExisting)) return showError(message, 'Skriv något eller välj en bild innan du sparar.');
     if (Array.from(content).length > 2000) return showError(message, 'Inlägget är för långt. Texten får vara högst 2 000 tecken.');
     if (!currentUser || currentUser.id !== post.author_id) return showError(message, 'Logga in med rätt konto för att redigera inlägget.');
     setBusy(true);
     let uploadedPath;
     let canRemoveUploaded = false;
     try {
+      if (post.expires_at) {
+        const updated = await saveSnap(content, spans, file, post, removeExisting);
+        Object.assign(post, updated);
+        window.HmtRichText.render(text, post.content, post.format_spans);
+        if (post.image_url) image.src = post.image_url;
+        else image.removeAttribute('src');
+        closeEditor();
+        editButton.focus();
+        return;
+      }
       let nextImage = removeExisting ? null : oldImage;
       if (file) {
         uploadedPath = `${currentUser.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`;
@@ -406,6 +462,16 @@ function renderPost(post) {
   if (card.dataset) card.dataset.postId = String(post.id);
   const top = postHeader(post);
   card.append(top);
+  if (post.expires_at) {
+    card.expiration = Date.parse(post.expires_at);
+    const expiry = document.createElement('time');
+    expiry.className = 'snap-expiry';
+    expiry.dateTime = post.expires_at;
+    expiry.textContent = 'Snapchat-post · Försvinner ' + new Intl.DateTimeFormat('sv-SE', {
+      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+    }).format(new Date(card.expiration));
+    card.append(expiry);
+  }
   const text = document.createElement('p');
   text.className = 'post-text';
   window.HmtRichText.render(text, post.content, post.format_spans);
@@ -435,11 +501,37 @@ function renderPost(post) {
   const commentCount = document.createElement('span');
   commentCount.className = 'comment-count';
 
+  const reactors = document.createElement('button');
+  reactors.type = 'button';
+  reactors.className = 'reactor-toggle';
+  reactors.setAttribute('aria-expanded', 'false');
+  const names = document.createElement('ul');
+  names.className = 'reactor-list';
+  names.hidden = true;
+  reactors.addEventListener('click', () => {
+    names.hidden = !names.hidden;
+    reactors.setAttribute('aria-expanded', String(!names.hidden));
+  });
+
   function updateLikeUi() {
     const liked = post.likes.some((like) => like.user_id === currentUser?.id);
     if (likeButton.classList) likeButton.classList.toggle('is-liked', liked);
     likeButton.setAttribute('aria-pressed', liked ? 'true' : 'false');
-    likeButton.textContent = `${liked ? '♥' : '♡'} ${post.likes.length}`;
+    likeButton.textContent = liked ? '♥' : '♡';
+    likeButton.setAttribute('aria-label', liked ? 'Ta bort hjärta' : 'Ge ett hjärta');
+    reactors.hidden = !post.likes.length;
+    reactors.textContent = post.likes.length + ' gillar';
+    reactors.setAttribute('aria-label', 'Visa vilka som gillar inlägget (' + post.likes.length + ')');
+    if (reactors.hidden) {
+      names.hidden = true;
+      reactors.setAttribute('aria-expanded', 'false');
+    }
+    names.replaceChildren();
+    for (const like of post.likes) {
+      const item = document.createElement('li');
+      item.textContent = like.actor_name + (like.user_id === currentUser?.id ? ' (du)' : '');
+      names.append(item);
+    }
   }
   updateLikeUi();
   likeButton.addEventListener('click', async () => {
@@ -462,11 +554,118 @@ function renderPost(post) {
       likeButton.title = 'Kunde inte uppdatera hjärtat. Kontrollera att sociala tabellerna är aktiverade.';
     } finally { likeButton.disabled = false; }
   });
-  actions.append(likeButton, commentCount);
-  card.append(actions);
+  actions.append(likeButton, reactors, commentCount);
+  card.append(actions, names);
 
   addComments(card, post, commentCount, 'post_comments');
   return card;
+}
+
+function addCommentTools(body, text, comment) {
+  const tools = document.createElement('div');
+  tools.className = 'comment-tools';
+  const history = document.createElement('details');
+  const summary = document.createElement('summary');
+  const versions = document.createElement('div');
+  versions.className = 'comment-versions';
+  history.append(summary, versions);
+  function refreshHistory() {
+    history.hidden = !comment.revision;
+    history.open = false;
+    summary.textContent = 'Redigerad · Visa historik';
+    versions.replaceChildren();
+  }
+  refreshHistory();
+  history.addEventListener('toggle', async () => {
+    summary.textContent = history.open ? 'Redigerad · Dölj historik' : 'Redigerad · Visa historik';
+    if (!history.open) return;
+    const revision = comment.revision;
+    versions.textContent = 'Hämtar tidigare versioner…';
+    try {
+      const { data, error } = await supabase.from('post_comment_history')
+        .select('revision, content, written_at').eq('comment_id', comment.id).order('revision', { ascending: false });
+      if (!history.open || revision !== comment.revision) return;
+      if (error || !data?.length) throw error;
+      versions.replaceChildren();
+      for (const entry of data) {
+        const date = document.createElement('time');
+        date.dateTime = entry.written_at;
+        date.textContent = (entry.revision ? 'Version ' + (entry.revision + 1) : 'Original') + ' · ' +
+          new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.written_at));
+        const previous = document.createElement('p');
+        previous.textContent = entry.content;
+        versions.append(date, previous);
+      }
+    } catch {
+      if (revision === comment.revision) versions.textContent = 'Kunde inte hämta historiken. Stäng och öppna igen för att försöka på nytt.';
+    }
+  });
+  tools.append(history);
+  body.append(tools);
+  if (!comment.id || comment.author_id !== currentUser?.id) return;
+
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'comment-edit';
+  edit.textContent = 'Redigera';
+  tools.append(edit);
+  edit.addEventListener('click', () => {
+    const form = document.createElement('form');
+    form.className = 'comment-editor';
+    const input = document.createElement('textarea');
+    input.rows = 3;
+    input.maxLength = 1000;
+    input.value = comment.content;
+    input.setAttribute('aria-label', 'Redigera kommentar');
+    const hint = document.createElement('small');
+    hint.textContent = 'Tidigare versioner förblir synliga i historiken.';
+    const errorBox = document.createElement('p');
+    errorBox.setAttribute('role', 'alert');
+    errorBox.hidden = true;
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'secondary-button';
+    cancel.textContent = 'Avbryt';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.className = 'primary-button';
+    save.textContent = 'Spara';
+    form.append(input, hint, errorBox, cancel, save);
+    tools.hidden = text.hidden = true;
+    body.append(form);
+    input.focus();
+    function close() {
+      form.remove();
+      tools.hidden = text.hidden = false;
+      edit.focus();
+    }
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const content = input.value.trim();
+      if (save.disabled || comment.author_id !== currentUser?.id) return;
+      if (!content) return showError(errorBox, 'Kommentaren får inte vara tom.');
+      if (content === comment.content) return close();
+      save.disabled = cancel.disabled = input.disabled = true;
+      try {
+        const { data, error } = await supabase.from('post_comments').update({ content })
+          .eq('id', comment.id).eq('author_id', currentUser.id).eq('revision', comment.revision ?? 0)
+          .select('content, revision, edited_at').maybeSingle();
+        if (error) throw error;
+        if (!data) return showError(errorBox, 'Kommentaren har ändrats eller tagits bort. Ladda om flödet.');
+        Object.assign(comment, data);
+        text.textContent = comment.content;
+        refreshHistory();
+        close();
+      } catch (error) {
+        showError(errorBox, ['42703', 'PGRST204'].includes(error?.code)
+          ? 'Kör supabase-kommentarhistorik.sql i Supabase för att aktivera redigering.'
+          : 'Ändringen kunde inte sparas. Försök igen.');
+      } finally {
+        save.disabled = cancel.disabled = input.disabled = false;
+      }
+    });
+  });
 }
 
 function addComments(card, post, commentCount, table) {
@@ -478,25 +677,23 @@ function addComments(card, post, commentCount, table) {
   comments.className = 'comments';
   const commentList = document.createElement('div');
   commentList.className = 'comment-list';
-  function renderComments() {
-    commentList.replaceChildren();
-    post.comments.forEach((comment) => {
-      const row = document.createElement('div');
-      row.className = 'comment';
-      const commentAvatar = avatar(comment.author_name);
-      commentAvatar.className = 'comment-avatar';
-      const body = document.createElement('div');
-      body.className = 'comment-body';
-      const commentName = document.createElement('strong');
-      commentName.textContent = comment.author_name;
-      const commentText = document.createElement('p');
-      commentText.textContent = comment.content;
-      body.append(commentName, commentText);
-      row.append(commentAvatar, body);
-      commentList.append(row);
-    });
+  function appendComment(comment) {
+    const row = document.createElement('div');
+    row.className = 'comment';
+    const commentAvatar = avatar(comment.author_name);
+    commentAvatar.className = 'comment-avatar';
+    const body = document.createElement('div');
+    body.className = 'comment-body';
+    const commentName = document.createElement('strong');
+    commentName.textContent = comment.author_name;
+    const commentText = document.createElement('p');
+    commentText.textContent = comment.content;
+    body.append(commentName, commentText);
+    if (table === 'post_comments') addCommentTools(body, commentText, comment);
+    row.append(commentAvatar, body);
+    commentList.append(row);
   }
-  renderComments();
+  post.comments.forEach(appendComment);
   comments.append(commentList);
   const commentForm = document.createElement('form');
   commentForm.className = 'comment-form';
@@ -522,11 +719,11 @@ function addComments(card, post, commentCount, table) {
     commentSubmit.disabled = true;
     try {
       const values = { post_id: post.id, content };
-      const { data, error } = await supabase.from(table).insert(values).select('id, post_id, author_id, author_name, content, created_at').maybeSingle();
+      const { data, error } = await supabase.from(table).insert(values).select('*').maybeSingle();
       if (error) throw error;
       post.comments.push(data || { ...values, author_id: currentUser.id, author_name: displayName(currentUser), created_at: new Date().toISOString() });
       commentInput.value = '';
-      renderComments();
+      appendComment(post.comments.at(-1));
       updateCommentCount();
     } catch {
       showError(commentError, 'Kommentaren kunde inte sparas. Försök igen.');
@@ -558,7 +755,7 @@ async function loadPostSocial(posts) {
   try {
     const [likesResult, commentsResult] = await Promise.all([
       supabase.from('post_likes').select('post_id, user_id, actor_name').in('post_id', postIds),
-      supabase.from('post_comments').select('id, post_id, author_id, author_name, content, created_at').in('post_id', postIds).order('created_at', { ascending: true })
+      supabase.from('post_comments').select('*').in('post_id', postIds).order('created_at', { ascending: true })
     ]);
     const likes = likesResult.error ? [] : (likesResult.data || []);
     const comments = commentsResult.error ? [] : (commentsResult.data || []);
@@ -574,14 +771,19 @@ async function loadPostSocial(posts) {
 async function loadFeed() {
   const version = viewVersion;
   const feed = $('#feed');
+  window.clearTimeout?.(expiryTimer);
   feed.textContent = 'Hämtar inlägg ...';
-  const { data, error } = await supabase.from('posts').select('id, author_id, author_name, content, format_spans, image_path, revision, created_at').order('created_at', { ascending: false }).limit(100);
+  const { data, error } = await supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(100);
   if (version !== viewVersion || !currentUser) return;
   if (error) {
     feed.textContent = ['42703', 'PGRST204'].includes(error.code) ? 'Databasen behöver uppdateras för textformatering. Följ instruktionerna i README.' : 'Det gick inte att hämta inläggen. Kontrollera anslutningen och försök igen.';
     return;
   }
   const posts = await Promise.all(data.map(async (post) => {
+    if (post.has_snap_image) {
+      const { data: image } = await supabase.rpc('hmt_snap_image', { target_id: post.id });
+      return { ...post, image_url: image };
+    }
     if (!post.image_path) return post;
     const { data: image } = await supabase.storage.from('post-images').createSignedUrl(post.image_path, 3600);
     return { ...post, image_url: image?.signedUrl };
@@ -589,8 +791,11 @@ async function loadFeed() {
   await loadPostSocial(posts);
   if (version !== viewVersion || !currentUser) return;
   feed.replaceChildren();
-  posts.forEach((post) => feed.append(renderPost(post)));
+  posts.forEach((post) => {
+    if (!post.expires_at || Date.parse(post.expires_at) > Date.now()) feed.append(renderPost(post));
+  });
   updateFeedSummary();
+  checkExpiration();
 }
 
 async function setSession(session) {
@@ -606,6 +811,8 @@ async function setSession(session) {
     calendarPage.setContext(supabase, null);
     filmsPage.setContext(supabase, null);
     showPage('feed');
+    window.clearTimeout?.(expiryTimer);
+    snapOption.checked = false;
     $('#feed').replaceChildren();
     $('#post-count').textContent = '';
     showError($('#feed-notice'), '');
@@ -692,6 +899,8 @@ $('#post-form').addEventListener('submit', async (event) => {
   if (Array.from(content).length > 2000) return showError($('#post-error'), 'Inlägget är för långt. Texten får vara högst 2 000 tecken.');
   if (!currentUser) return showError($('#post-error'), 'Logga in igen för att publicera.');
   if (publishing) return;
+  const temporary = snapOption.checked;
+  snapOption.disabled = true;
   publishing = true;
   button.disabled = true;
   composerEditor.setDisabled(true);
@@ -701,22 +910,34 @@ $('#post-form').addEventListener('submit', async (event) => {
   let published = false;
   let insertStarted = false;
   try {
-    if (file) {
-      imagePath = `${currentUser.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`;
-      const { error } = await supabase.storage.from('post-images').upload(imagePath, file, { contentType: file.type });
+    if (temporary) {
+      await saveSnap(content, spans, file);
+    } else {
+      if (file) {
+        imagePath = `${currentUser.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`;
+        const { error } = await supabase.storage.from('post-images').upload(imagePath, file, { contentType: file.type });
+        if (error) throw error;
+      }
+      insertStarted = true;
+      const { error } = await supabase.from('posts').insert({ content, format_spans: spans, image_path: imagePath || null });
       if (error) throw error;
     }
-    insertStarted = true;
-    const { error } = await supabase.from('posts').insert({ content, format_spans: spans, image_path: imagePath || null });
-    if (error) throw error;
+    snapOption.checked = false;
     published = true;
     composerEditor.setContent('');
     resetImage();
     await loadFeed();
-  } catch {
+  } catch (error) {
+    if (temporary && !published) {
+      showError($('#post-error'), error?.code === 'PGRST202'
+        ? 'Snapchat-poster är inte aktiverade ännu. Kör supabase-snapchat.sql i Supabase.'
+        : 'Kunde inte bekräfta Snapchat-posten. Ladda om flödet innan du försöker igen.');
+      return;
+    }
     if (imagePath && !insertStarted) await removeStoredImage(imagePath);
     showError($('#post-error'), published ? 'Inlägget publicerades, men flödet kunde inte laddas om.' : 'Publiceringen kunde inte bekräftas. Ladda om sidan och kontrollera flödet innan du försöker igen.');
   } finally {
+    snapOption.disabled = false;
     publishing = false;
     button.disabled = false;
     composerEditor.setDisabled(false);

@@ -13,6 +13,20 @@ En enkel, mobilanpassad sida för en privat grupp. Medlemmar loggar in med e-pos
 
 Stängd registrering är viktig: annars kan vem som helst skapa ett konto och läsa flödet. Alla inloggade medlemmar kan läsa alla inlägg och bilder. Bara den som skapade ett inlägg kan redigera eller ta bort det.
 
+### Redigera kommentarer i flödet
+
+Kör [supabase-kommentarhistorik.sql](supabase-kommentarhistorik.sql) efter [supabase-social.sql](supabase-social.sql). Den som skrev kommentaren kan välja **Redigera**. Alla som kan läsa kommentaren kan fälla ut **Redigerad · Visa historik** för att se tidigare texter med tidsstämplar. Historiken raderas tillsammans med kommentaren, även för Snapchat-poster.
+
+Klicka på antalet bredvid hjärtat för att se vilka som gillar inlägget. Hjärtat lägger till eller tar bort din egen reaktion.
+
+### Aktivera Snapchat-poster i flödet
+
+Kör [supabase-snapchat.sql](supabase-snapchat.sql) i Supabase SQL Editor efter grundtabellerna och eventuell [supabase-social.sql](supabase-social.sql). Kör skriptet igen om sociala tabeller läggs till senare. Kontrollera i Supabase Cron att jobbet `hmt-expire-snap-posts` är aktivt och att körningarna lyckas. Skriptet aktiverar tillägget `pg_cron` och behöver köras med projektets administratörsbehörighet.
+
+Markera **Publicera som Snapchat-post** före publicering. Servern sätter tidsgränsen till 12 timmar efter publicering. Redigering ändrar inte sluttiden. Utgångna poster spärras vid tidsgränsen. Jobbet körs varje minut och raderar posterna med tillhörande bilder, kommentarer, hjärtan och notiser. Tillfälliga bilder lagras i databasen och räknas mot dess lagringsutrymme. Vanliga bilder fortsätter använda Storage.
+
+Raderingen gäller den aktiva databasen. Säkerhetskopior kan finnas kvar enligt projektets lagringstid. Skärmdumpar och kopior som andra redan har sparat kan inte återkallas.
+
 ### Aktivera Reels corner
 
 Kör [supabase-reels.sql](supabase-reels.sql) i Supabase SQL Editor för både nya och befintliga projekt. Publicera även `reels.js` tillsammans med webbplatsens övriga filer. Fliken använder egna tabeller för klipp, reaktioner och kommentarer. Endast inloggade medlemmar kan läsa och publicera. Den som delat ett klipp kan ta bort det tillsammans med alla tillhörande kommentarer och reaktioner.

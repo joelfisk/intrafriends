@@ -40,7 +40,7 @@ alter table public.post_notifications enable row level security;
 revoke all on public.post_likes, public.post_comments, public.post_notifications from anon, authenticated;
 grant select on public.post_likes, public.post_comments to authenticated;
 grant insert, delete on public.post_likes to authenticated;
-grant insert on public.post_comments to authenticated;
+grant insert (post_id, content) on public.post_comments to authenticated;
 grant select, update on public.post_notifications to authenticated;
 grant usage, select on sequence public.post_comments_id_seq, public.post_notifications_id_seq to authenticated;
 

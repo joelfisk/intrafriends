@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6fb">
   <title>HMT | Flöde</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=5df2da3">
   <script src="config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" defer></script>
   <script src="rich-text.js" defer></script>
-  <script src="calendar.js" defer></script>
+  <script src="calendar.js?v=5df2da3" defer></script>
   <script src="films.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=5df2da3" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -140,18 +140,20 @@
           </div>
           <div id="event-attendees" class="event-attendees" aria-live="polite"></div>
         </div>
-        <form id="event-form">
-          <label for="event-title">Vad händer?</label>
-          <input id="event-title" name="title" type="text" maxlength="120" placeholder="Till exempel: spelkväll" required>
-          <div class="event-date-row"><div><label for="event-date">Datum</label><input id="event-date" name="date" type="date" required></div><div><label for="event-time">Tid <span>(valfritt)</span></label><input id="event-time" name="time" type="time"></div></div>
-          <label for="event-details">Mer information <span>(valfritt)</span></label>
-          <textarea id="event-details" name="details" maxlength="1000" rows="3" placeholder="Plats, tider eller annat att veta"></textarea>
-          <div id="event-create-invite-wrap">
-            <label for="event-create-invites">Bjud in medlemmar <span>(valfritt)</span></label>
-            <input id="event-create-invites" type="email" multiple autocomplete="off" placeholder="anna@exempel.se, kim@exempel.se">
-            <p class="event-invite-message">Separera adresser med komma. Medlemmarna får en notis på intranätet när du sparar.</p>
-          </div>
-        </form>
+        <div id="event-fields">
+          <form id="event-form">
+            <label for="event-title">Vad händer?</label>
+            <input id="event-title" name="title" type="text" maxlength="120" placeholder="Till exempel: spelkväll" required>
+            <div class="event-date-row"><div><label for="event-date">Datum</label><input id="event-date" name="date" type="date" required></div><div><label for="event-time">Tid <span>(valfritt)</span></label><input id="event-time" name="time" type="time"></div></div>
+            <label for="event-details">Mer information <span>(valfritt)</span></label>
+            <textarea id="event-details" name="details" maxlength="1000" rows="3" placeholder="Plats, tider eller annat att veta"></textarea>
+            <div id="event-create-invite-wrap">
+              <label for="event-create-invites">Bjud in medlemmar <span>(valfritt)</span></label>
+              <input id="event-create-invites" type="email" multiple autocomplete="off" placeholder="anna@exempel.se, kim@exempel.se">
+              <p class="event-invite-message">Separera adresser med komma. Medlemmarna får en notis på intranätet när du sparar.</p>
+            </div>
+          </form>
+        </div>
         <p id="event-error" class="form-message" role="alert" hidden></p>
         <div class="event-dialog-actions"><button id="event-delete" class="danger-button" type="button" hidden>Ta bort</button><button id="event-edit" class="secondary-button" type="button" hidden>Redigera</button><button id="event-cancel" class="secondary-button" type="button">Avbryt</button><button id="event-save" form="event-form" class="primary-button" type="submit">Spara händelse</button></div>
       </div>

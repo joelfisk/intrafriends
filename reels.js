@@ -1,9 +1,4 @@
 (() => {
-  const reactions = [
-    ['laugh', '😂', 'Haha'], ['heart', '❤️', 'Älskar'],
-    ['skull', '💀', 'Jag dör'], ['fire', '🔥', 'Eld']
-  ];
-
   // Build every frame and outbound link from a known origin and a validated ID.
   function parseClip(input) {
     let url;
@@ -131,36 +126,7 @@
 
       const actions = document.createElement('div');
       actions.className = 'post-actions';
-      for (const [reaction, emoji, label] of reactions) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'like-button';
-        let count = post.reactions.filter((r) => r.reaction === reaction).length;
-        let mine = post.reactions.some((r) => r.reaction === reaction && r.user_id === user.id);
-        function update() {
-          button.classList.toggle('is-liked', mine);
-          button.setAttribute('aria-pressed', String(mine));
-          button.setAttribute('aria-label', label + ', ' + count);
-          button.textContent = emoji + ' ' + count;
-        }
-        update();
-        button.addEventListener('click', async () => {
-          button.disabled = true;
-          showError(message, '');
-          try {
-            const table = client.from('reel_reactions');
-            const { error } = mine
-              ? await table.delete().eq('post_id', post.id).eq('user_id', user.id).eq('reaction', reaction)
-              : await table.insert({ post_id: post.id, reaction });
-            if (error) throw error;
-            count += mine ? -1 : 1;
-            mine = !mine;
-            update();
-          } catch { showError(message, 'Kunde inte spara reaktionen. Försök igen.'); }
-          finally { button.disabled = false; }
-        });
-        actions.append(button);
-      }
+      window.HmtReactions.mount(actions, 'reel_reactions', post.id);
       const count = document.createElement('span');
       count.className = 'comment-count';
       actions.append(count);
@@ -182,7 +148,7 @@
       showError(notice, 'Hämtar klipp…');
       try {
         let query = client.from('reels')
-          .select('id,author_id,author_name,url,content,created_at,reactions:reel_reactions(user_id,reaction),comments:reel_comments(author_name,content,created_at)')
+          .select('id,author_id,author_name,url,content,created_at,comments:reel_comments(id,author_id,author_name,content,created_at)')
           .order('created_at', { ascending: false }).order('id', { ascending: false });
         if (cursor) query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`);
         const { data, error } = await query.limit(pageSize + 1);

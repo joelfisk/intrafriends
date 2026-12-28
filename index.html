@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6fb">
   <title>HMT | Flöde</title>
-  <link rel="stylesheet" href="styles.css?v=comments-1">
+  <link rel="stylesheet" href="styles.css?v=reactions-1">
   <script src="config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" defer></script>
   <script src="rich-text.js" defer></script>
-  <script src="calendar.js?v=calendar-sync-1" defer></script>
-  <script src="films.js" defer></script>
-  <script src="reels.js?v=2" defer></script>
-  <script src="app.js?v=comments-1" defer></script>
+  <script src="reactions.js?v=1" defer></script>
+  <script src="calendar.js?v=reactions-1" defer></script>
+  <script src="films.js?v=reactions-1" defer></script>
+  <script src="reels.js?v=reactions-1" defer></script>
+  <script src="app.js?v=reactions-1" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -184,6 +185,7 @@
             <p id="event-invite-message" class="event-invite-message" aria-live="polite" hidden></p>
           </div>
           <div id="event-attendees" class="event-attendees" aria-live="polite"></div>
+          <section id="event-discussion" aria-label="Reaktioner och kommentarer"></section>
         </div>
         <div id="event-fields">
           <form id="event-form">

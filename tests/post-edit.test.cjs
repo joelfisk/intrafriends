@@ -8,6 +8,7 @@ class Element {
   constructor(tag = 'div') {
     this.tagName = tag;
     this.children = [];
+    this.style = {};
     this.listeners = {};
     this.hidden = false;
     this.disabled = false;
@@ -23,6 +24,10 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
   removeAttribute(name) { delete this[name]; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
+  get isConnected() { return true; }
+  getBoundingClientRect() { return { left: 10, top: 50, bottom: 80, height: 50, width: 300 }; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.fire('close'); }
   focus() {}
   querySelector() { return new Element('button'); }
   querySelectorAll(selector) {
@@ -94,6 +99,7 @@ async function setup(posts, updateResult = { data: { id: 1, content: 'Ändrad te
     }; } }
   };
   const document = {
+    body: new Element('body'),
     createElement(tag) { return new Element(tag); },
     querySelectorAll() { return []; },
     querySelector(selector) {
@@ -124,16 +130,20 @@ async function setup(posts, updateResult = { data: { id: 1, content: 'Ändrad te
         },
         render(target, content) { target.textContent = content; }
       },
-      HmtCalendar: { setContext() {}, loadMonth() {} },
+      HmtCalendar: { setContext(db, member, discussion) { this.discussion = discussion; }, loadMonth() {} },
       HmtFilms: { setContext() {}, loadReviews() {} }
     },
     setTimeout(callback) { callback(); },
     Intl, URL: { createObjectURL: () => 'blob:preview', revokeObjectURL() {} }, crypto: { randomUUID: () => 'id' }, console
   };
+  context.innerWidth = 390;
+  context.innerHeight = 760;
+  context.queueMicrotask = queueMicrotask;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'reactions.js'), 'utf8'), context);
   const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   vm.runInNewContext(source, context);
   await new Promise((resolve) => setImmediate(resolve));
-  return { feed, elements, updates, insertions, deletions, uploads, removedImages };
+  return { feed, elements, updates, insertions, deletions, uploads, removedImages, document, discussion: context.window.HmtCalendar.discussion };
 }
 
 const ownPost = { id: 1, author_id: 'my-id', author_name: 'me@example.com', content: 'Ursprunglig text', format_spans: [], revision: 0, image_path: null, created_at: '2026-01-01T12:00:00Z' };
@@ -511,4 +521,50 @@ test('bara egna kommentarer kan ändras och historiken visar tidigare text', asy
   history.open = true;
   await history.fire('toggle');
   assert.equal(find(history, el => el.tagName === 'p').textContent, 'Före');
+});
+
+test('välj, byt och ta bort emojier på inlägg och kommentarer', async () => {
+  const calls = [];
+  const { feed, document } = await setup([ownPost], undefined, {
+    social: feedSocial([{ id: 82, post_id: 1, author_id: 'other', author_name: 'Kim', content: 'Bra!' }]),
+    rpc: async (name, args) => { calls.push([name, args.target_table, args.target_id, args.emoji]); return { error: null }; }
+  });
+  const button = find(feed, el => el.className === 'reaction-trigger');
+  const comment = find(feed, el => el.className === 'comment');
+  async function pick(trigger, emoji) {
+    await trigger.fire('click');
+    await find(document.body, el => el.textContent === emoji).fire('click');
+  }
+  await pick(button, '❤️');
+  await pick(button, '😂');
+  await pick(button, '😂');
+  assert.equal(button['aria-pressed'], 'false');
+  await pick(find(comment, el => el.className === 'reaction-trigger'), '👍');
+  assert.deepEqual(calls, [
+    ['hmt_react','post_likes','1','❤️'],
+    ['hmt_react','post_likes','1','😂'],
+    ['hmt_react','post_likes','1',null],
+    ['hmt_react','post_comment_reactions','82','👍']
+  ]);
+});
+
+test('en ny kalenderkommentar kopplas till rätt händelse och har en egen reaktionsknapp', async () => {
+  const inserts = [];
+  const { discussion } = await setup([], undefined, {
+    social: { calendar_comments: {
+      data: [], select() { return this; }, eq() { return this; }, order() { return this; },
+      insert(values) { inserts.push(values); return this; },
+      maybeSingle() { return { data: { id: 'comment-id', author_name: 'Kim', content: 'Hej!' } }; }
+    } }
+  });
+  const container = new Element();
+  await discussion({id:'fika'},container);
+  const form = find(container, el => el.className === 'comment-form');
+  form.children[0].value = ' Hej! ';
+  await form.fire('submit');
+  assert.equal(inserts[0].event_id, 'fika');
+  assert.equal(inserts[0].content, 'Hej!');
+  assert.equal(find(container, el => el.className === 'comment-count').textContent, '1 kommentar');
+  const row = find(container, el => el.className === 'comment');
+  assert.ok(find(row, el => el.className === 'reaction-trigger'));
 });

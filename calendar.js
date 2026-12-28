@@ -31,6 +31,7 @@
   let selectedDate = toDateKey(new Date());
   let events = [];
   let activeEvent;
+  let showDiscussion;
   let mode = 'create';
   let loadRequest = 0;
   let participationRequest = 0;
@@ -274,6 +275,7 @@
     setRsvpSelection('');
     attendees.textContent = 'Hämtar svar…';
     loadEventParticipation(event);
+    showDiscussion?.(event, $('#event-discussion'));
     showDialog();
   }
 
@@ -622,7 +624,8 @@
   dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
 
   window.HmtCalendar = {
-    setContext(client, user) {
+    setContext(client, user, discussion) {
+      showDiscussion = discussion;
       loadRequest++;
       supabase = client;
       sync.open = false;
@@ -632,6 +635,8 @@
       renderUpcoming(null);
       if (user) loadUpcoming();
       if (!user) {
+        if (dialog.open) closeDialog();
+        $('#event-discussion').replaceChildren();
         events = [];
         grid.replaceChildren();
         agendaList.replaceChildren();

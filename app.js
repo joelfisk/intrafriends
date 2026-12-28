@@ -491,72 +491,14 @@ function renderPost(post) {
   if (currentUser?.id === post.author_id) addPostEditor(card, top, post, text, img);
   card.append(img);
 
-  post.likes = post.likes || [];
   post.comments = post.comments || [];
   const actions = document.createElement('div');
   actions.className = 'post-actions';
-  const likeButton = document.createElement('button');
-  likeButton.type = 'button';
-  likeButton.className = 'like-button';
   const commentCount = document.createElement('span');
   commentCount.className = 'comment-count';
-
-  const reactors = document.createElement('button');
-  reactors.type = 'button';
-  reactors.className = 'reactor-toggle';
-  reactors.setAttribute('aria-expanded', 'false');
-  const names = document.createElement('ul');
-  names.className = 'reactor-list';
-  names.hidden = true;
-  reactors.addEventListener('click', () => {
-    names.hidden = !names.hidden;
-    reactors.setAttribute('aria-expanded', String(!names.hidden));
-  });
-
-  function updateLikeUi() {
-    const liked = post.likes.some((like) => like.user_id === currentUser?.id);
-    if (likeButton.classList) likeButton.classList.toggle('is-liked', liked);
-    likeButton.setAttribute('aria-pressed', liked ? 'true' : 'false');
-    likeButton.textContent = liked ? '♥' : '♡';
-    likeButton.setAttribute('aria-label', liked ? 'Ta bort hjärta' : 'Ge ett hjärta');
-    reactors.hidden = !post.likes.length;
-    reactors.textContent = post.likes.length + ' gillar';
-    reactors.setAttribute('aria-label', 'Visa vilka som gillar inlägget (' + post.likes.length + ')');
-    if (reactors.hidden) {
-      names.hidden = true;
-      reactors.setAttribute('aria-expanded', 'false');
-    }
-    names.replaceChildren();
-    for (const like of post.likes) {
-      const item = document.createElement('li');
-      item.textContent = like.actor_name + (like.user_id === currentUser?.id ? ' (du)' : '');
-      names.append(item);
-    }
-  }
-  updateLikeUi();
-  likeButton.addEventListener('click', async () => {
-    if (!currentUser) return;
-    likeButton.disabled = true;
-    const liked = post.likes.some((like) => like.user_id === currentUser.id);
-    try {
-      if (liked) {
-        const { error } = await supabase.from('post_likes').delete().eq('post_id', post.id).eq('user_id', currentUser.id);
-        if (error) throw error;
-        post.likes = post.likes.filter((like) => like.user_id !== currentUser.id);
-      } else {
-        const like = { post_id: post.id, user_id: currentUser.id, actor_name: displayName(currentUser) };
-        const { error } = await supabase.from('post_likes').insert(like);
-        if (error) throw error;
-        post.likes.push(like);
-      }
-      updateLikeUi();
-    } catch {
-      likeButton.title = 'Kunde inte uppdatera hjärtat. Kontrollera att sociala tabellerna är aktiverade.';
-    } finally { likeButton.disabled = false; }
-  });
-  actions.append(likeButton, reactors, commentCount);
-  card.append(actions, names);
-
+  window.HmtReactions.mount(actions, 'post_likes', post.id, post.likes);
+  actions.append(commentCount);
+  card.append(actions);
   addComments(card, post, commentCount, 'post_comments');
   return card;
 }
@@ -668,7 +610,36 @@ function addCommentTools(body, text, comment) {
   });
 }
 
+async function eventDiscussion(event, container) {
+  container.replaceChildren();
+  const actions = document.createElement('div');
+  actions.className = 'post-actions';
+  const count = document.createElement('span');
+  count.className = 'comment-count';
+  window.HmtReactions.mount(actions, 'event_reactions', event.id);
+  actions.append(count);
+  const thread = document.createElement('div');
+  container.append(actions, thread);
+  thread.textContent = 'Hämtar kommentarer…';
+  try {
+    const { data, error } = await supabase.from('calendar_comments').select('id,author_id,author_name,content,created_at')
+      .eq('event_id', event.id).order('created_at');
+    if (error) throw error;
+    if (!thread.isConnected) return;
+    thread.replaceChildren();
+    addComments(thread, { id: event.id, comments: data }, count, 'calendar_comments');
+  } catch (error) {
+    thread.textContent = error?.code === 'PGRST205'
+      ? 'Aktivera supabase-reaktioner.sql i Supabase för att kommentera.'
+      : 'Kunde inte hämta kommentarer. Öppna händelsen igen för att försöka på nytt.';
+  }
+}
+
 function addComments(card, post, commentCount, table) {
+  const reactionTable = {
+    post_comments: 'post_comment_reactions', reel_comments: 'reel_comment_reactions',
+    calendar_comments: 'event_comment_reactions'
+  }[table];
   function updateCommentCount() {
     commentCount.textContent = `${post.comments.length} ${post.comments.length === 1 ? 'kommentar' : 'kommentarer'}`;
   }
@@ -690,6 +661,7 @@ function addComments(card, post, commentCount, table) {
     commentText.textContent = comment.content;
     body.append(commentName, commentText);
     if (table === 'post_comments') addCommentTools(body, commentText, comment);
+    window.HmtReactions.mount(body, reactionTable, comment.id);
     row.append(commentAvatar, body);
     commentList.append(row);
   }
@@ -718,7 +690,7 @@ function addComments(card, post, commentCount, table) {
     showError(commentError, '');
     commentSubmit.disabled = true;
     try {
-      const values = { post_id: post.id, content };
+      const values = { [table === 'calendar_comments' ? 'event_id' : 'post_id']: post.id, content };
       const { data, error } = await supabase.from(table).insert(values).select('*').maybeSingle();
       if (error) throw error;
       post.comments.push(data || { ...values, author_id: currentUser.id, author_name: displayName(currentUser), created_at: new Date().toISOString() });
@@ -754,13 +726,14 @@ async function loadPostSocial(posts) {
   const postIds = posts.map((post) => post.id);
   try {
     const [likesResult, commentsResult] = await Promise.all([
-      supabase.from('post_likes').select('post_id, user_id, actor_name').in('post_id', postIds),
+      supabase.from('post_likes').select('*').in('post_id', postIds),
       supabase.from('post_comments').select('*').in('post_id', postIds).order('created_at', { ascending: true })
     ]);
     const likes = likesResult.error ? [] : (likesResult.data || []);
     const comments = commentsResult.error ? [] : (commentsResult.data || []);
     posts.forEach((post) => {
-      post.likes = likes.filter((like) => like.post_id === post.id);
+      post.likes = likes.filter((like) => like.post_id === post.id)
+        .map(like => ({ ...like, reaction: like.reaction || '❤️' }));
       post.comments = comments.filter((comment) => comment.post_id === post.id);
     });
   } catch {
@@ -805,6 +778,7 @@ async function setSession(session) {
   }
   viewVersion++;
   currentUser = session?.user;
+  window.HmtReactions.setContext(supabase, currentUser);
   reelsPage?.setContext(supabase, currentUser);
   if (!currentUser) {
     activePage = 'feed';
@@ -822,7 +796,7 @@ async function setSession(session) {
     stopNotificationMonitoring();
     return;
   }
-  calendarPage.setContext(supabase, currentUser);
+  calendarPage.setContext(supabase, currentUser, eventDiscussion);
   filmsPage.setContext(supabase, currentUser);
   const name = displayName(currentUser);
   $('#account-name').textContent = name;
@@ -984,7 +958,7 @@ async function loadPersonalNotifications() {
           ? `${item.actor_name} bjöd in dig till ${item.event_title}`
           : `${item.actor_name} svarade på ${item.event_title}`;
       } else {
-        title.textContent = item.type === 'like' ? `${item.actor_name} hjärtmarkerade ditt inlägg` : `${item.actor_name} kommenterade ditt inlägg`;
+        title.textContent = item.type === 'like' ? `${item.actor_name} reagerade på ditt inlägg` : `${item.actor_name} kommenterade ditt inlägg`;
       }
       const time = document.createElement('time');
       time.textContent = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.created_at));

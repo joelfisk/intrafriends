@@ -17,7 +17,13 @@ Stängd registrering är viktig: annars kan vem som helst skapa ett konto och l�
 
 Kör [supabase-kommentarhistorik.sql](supabase-kommentarhistorik.sql) efter [supabase-social.sql](supabase-social.sql). Den som skrev kommentaren kan välja **Redigera**. Alla som kan läsa kommentaren kan fälla ut **Redigerad · Visa historik** för att se tidigare texter med tidsstämplar. Historiken raderas tillsammans med kommentaren, även för Snapchat-poster.
 
-Klicka på antalet bredvid hjärtat för att se vilka som gillar inlägget. Hjärtat lägger till eller tar bort din egen reaktion.
+### Kalenderkommentarer och emojireaktioner
+
+Kör [supabase-reaktioner.sql](supabase-reaktioner.sql) i Supabase SQL Editor när kalender- och filmtabellerna, [supabase-social.sql](supabase-social.sql) och [supabase-reels.sql](supabase-reels.sql) finns på plats. Skriptet kan köras igen. Befintliga hjärtan och Reels-reaktioner följer med. Om du installerar om de tidigare SQL-skripten, kör reaktionsskriptet sist.
+
+Medlemmar som kan läsa en kalenderhändelse kan också kommentera den. Kommentarerna visas under deltagarsvaren. Reaktioner ändrar inte närvarosvaret. Inlägg, klipp, recensioner, kalenderhändelser och kommentarer har en gemensam emojiväljare. Tryck på plus för att söka på svenska eller välja kategori. En liten triangel markerar emojier med hudtoner. Välj samma reaktion igen för att ta bort den eller en annan för att byta. Klicka på antalet för att se vilka som reagerat.
+
+Publicera även `reactions.js`, `emoji-sv.json` och `EMOJIBASE-LICENSE.txt`. Den svenska listan hämtas lokalt när väljaren öppnas och bygger på emojibase-data 18.0.0. Utseendet och stödet för nya emojier varierar med enhetens teckensnitt.
 
 ### Aktivera Snapchat-poster i flödet
 
@@ -95,7 +101,7 @@ Använd **aldrig** `service_role`, en secret key eller databaslösenordet i webb
 
 ## 3. Dela sidan med vänner
 
-Filerna måste publiceras på en webbserver för att vännerna ska kunna öppna sidan på sina mobiler. En möjlighet är [GitHub Pages](https://docs.github.com/pages/getting-started-with-github-pages/creating-a-github-pages-site): skapa ett repository via GitHubs webbplats, ladda upp `index.html`, `styles.css`, `app.js`, `rich-text.js`, `calendar.js`, `films.js`, `reels.js` och `config.js`, och aktivera Pages i repositoryts inställningar. Ingen lokal installation krävs. Använd den HTTPS-adress som GitHub visar.
+Filerna måste publiceras på en webbserver för att vännerna ska kunna öppna sidan på sina mobiler. En möjlighet är [GitHub Pages](https://docs.github.com/pages/getting-started-with-github-pages/creating-a-github-pages-site): skapa ett repository via GitHubs webbplats, ladda upp `index.html`, `styles.css`, `app.js`, `rich-text.js`, `calendar.js`, `films.js`, `reels.js`, `reactions.js`, `emoji-sv.json`, `EMOJIBASE-LICENSE.txt` och `config.js`, och aktivera Pages i repositoryts inställningar. Ingen lokal installation krävs. Använd den HTTPS-adress som GitHub visar.
 
 Själva webbplatsens kod och publika konfiguration kan vara offentliga. Inlägg och bilder ligger separat i Supabase och kräver inloggning. Kontrollera att SQL-reglerna är aktiverade och att registrering är avstängd innan adressen delas. Bilder visas via tidsbegränsade länkar; den som fått en sådan länk kan använda den tills den går ut, även efter utloggning.
 

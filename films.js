@@ -191,6 +191,7 @@
       footer.append(edit);
     }
     content.append(footer);
+    window.HmtReactions?.mount(content, 'film_reactions', review.id);
     main.append(content);
     card.append(main);
     return card;

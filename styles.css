@@ -256,6 +256,19 @@ textarea:focus:not(:focus-visible) { outline: none; }
 .comment-form button { flex: 0 0 auto; }
 .notification-empty { margin: 0; padding: 22px 16px; color: var(--muted); text-align: center; }
 .post-highlight { box-shadow: 0 0 0 3px #9daafd, 0 10px 35px rgba(69, 89, 232, .14); transition: box-shadow .2s ease; }
+.event-rsvp-wrap, .event-invite-wrap, .event-attendees { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.event-rsvp-wrap > strong, .event-invite-wrap > strong { display: block; margin-bottom: 9px; font-size: 12px; }
+.event-rsvp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.event-rsvp button { min-height: 40px; border: 1px solid #dce2ee; border-radius: 8px; background: #fff; color: #526078; font-size: 12px; font-weight: 750; }
+.event-rsvp button.is-selected { border-color: #aab5fb; background: #edf0ff; color: #3447cb; }
+.event-invite-form { display: flex; gap: 8px; }
+.event-invite-form input { flex: 1; min-width: 0; height: 42px; border: 1px solid #dce2ee; border-radius: 8px; padding: 0 12px; }
+.event-invite-message { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.event-attendees:empty { display: none; }
+.event-attendees strong { display: block; margin-bottom: 7px; font-size: 12px; }
+.event-attendee-list { display: grid; gap: 5px; }
+.event-attendee { display: flex; justify-content: space-between; gap: 12px; color: #526078; font-size: 12px; }
+.event-attendee span:last-child { color: var(--accent); font-weight: 700; }
 @media (max-width: 1050px) { .site-footer { margin: 0 42px; } }
 @media (max-width: 1050px) { .film-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .film-search { grid-column: span 2; } }
 @media (max-width: 700px) { .topbar { height: 65px; } .topbar-inner { padding: 0 20px; } .brand { font-size: 20px; } .header-note, .account-label { display: none; } .login-layout { min-height: auto; padding: 55px 20px 65px; grid-template-columns: 1fr; gap: 35px; } .login-intro h1 { font-size: 42px; } .login-card { padding: 27px; } .feed-layout { display: block; padding: 35px 16px 75px; } .sidebar { display: none; } .feed-heading h1 { font-size: 42px; } .heading-spark { width: 46px; height: 46px; font-size: 23px; } .composer, .post-card { padding: 18px; } .site-footer { margin: 0 20px; } .setup-card { margin: 35px auto; padding: 30px 20px; } }

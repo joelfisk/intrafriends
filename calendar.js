@@ -17,6 +17,12 @@
   const editButton = $('#event-edit');
   const deleteButton = $('#event-delete');
   const errorMessage = $('#event-error');
+  const rsvpWrap = $('#event-rsvp');
+  const inviteWrap = $('#event-invite-wrap');
+  const inviteForm = $('#event-invite-form');
+  const inviteEmail = $('#event-invite-email');
+  const inviteMessage = $('#event-invite-message');
+  const attendees = $('#event-attendees');
 
   let supabase;
   let currentUser;
@@ -190,6 +196,11 @@
     $('#event-detail-description').textContent = event.details || 'Ingen mer information.';
     $('#event-detail-author').textContent = `Skapad av ${event.creator_name}`;
     setReadOnly(true);
+    if (inviteWrap) inviteWrap.hidden = event.created_by !== currentUser?.id;
+    if (inviteMessage) { inviteMessage.hidden = true; inviteMessage.textContent = ''; }
+    setRsvpSelection('');
+    if (attendees) attendees.replaceChildren();
+    loadEventParticipation(event);
     showDialog();
   }
 
@@ -199,12 +210,111 @@
     activeEvent = null;
   }
 
-  function closeForEdit() {
-    mode = 'edit';
-    $('#event-dialog-title').textContent = 'Redigera händelse';
-    setReadOnly(false);
-    setError('');
-    titleInput.focus();
+  function setRsvpSelection(response) {
+    if (!rsvpWrap || typeof rsvpWrap.querySelectorAll !== 'function') return;
+    rsvpWrap?.querySelectorAll('[data-rsvp]').forEach((button) => {
+      button.classList.toggle('is-selected', button.dataset.rsvp === response);
+      button.setAttribute('aria-pressed', button.dataset.rsvp === response ? 'true' : 'false');
+    });
+  }
+
+  function renderAttendees(rsvps, invitations) {
+    if (!attendees) return;
+    attendees.replaceChildren();
+    const accepted = rsvps.filter((item) => item.response === 'yes');
+    const maybe = rsvps.filter((item) => item.response === 'maybe');
+    const declined = rsvps.filter((item) => item.response === 'no');
+    const pending = invitations.filter((item) => item.status === 'pending');
+    if (!accepted.length && !maybe.length && !declined.length && !pending.length) return;
+    const title = document.createElement('strong');
+    title.textContent = 'Svar och inbjudningar';
+    const list = document.createElement('div');
+    list.className = 'event-attendee-list';
+    const labels = { yes: 'Ja', maybe: 'Kanske', no: 'Nej' };
+    accepted.concat(maybe, declined).forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'event-attendee';
+      const name = document.createElement('span');
+      name.textContent = item.user_name;
+      const answer = document.createElement('span');
+      answer.textContent = labels[item.response];
+      row.append(name, answer);
+      list.append(row);
+    });
+    pending.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'event-attendee';
+      const name = document.createElement('span');
+      name.textContent = item.invitee_email;
+      const answer = document.createElement('span');
+      answer.textContent = 'Inbjuden';
+      row.append(name, answer);
+      list.append(row);
+    });
+    attendees.append(title, list);
+  }
+
+  async function loadEventParticipation(event) {
+    if (!supabase || !currentUser || !event) return;
+    try {
+      const [rsvpResult, invitationResult] = await Promise.all([
+        supabase.from('calendar_rsvps').select('event_id, user_id, user_name, response').eq('event_id', event.id),
+        supabase.from('calendar_invitations').select('event_id, invitee_email, status').eq('event_id', event.id)
+      ]);
+      if (rsvpResult.error) throw rsvpResult.error;
+      const rsvps = rsvpResult.data || [];
+      const own = rsvps.find((item) => item.user_id === currentUser.id);
+      setRsvpSelection(own?.response || '');
+      renderAttendees(rsvps, invitationResult.error ? [] : (invitationResult.data || []));
+    } catch {
+      setRsvpSelection('');
+      if (attendees) attendees.replaceChildren();
+    }
+  }
+
+  async function saveRsvp(response) {
+    if (!supabase || !currentUser || !activeEvent) return;
+    rsvpWrap?.querySelectorAll('[data-rsvp]').forEach((button) => { button.disabled = true; });
+    try {
+      const values = { event_id: activeEvent.id, user_id: currentUser.id, user_name: currentUser.email || 'Okänd', response };
+      const table = supabase.from('calendar_rsvps');
+      let result;
+      if (typeof table.upsert === 'function') {
+        result = await table.upsert(values, { onConflict: 'event_id,user_id' }).select('event_id').maybeSingle();
+      } else {
+        result = await table.insert(values).select('event_id').maybeSingle();
+      }
+      if (result.error) throw result.error;
+      await supabase.from('calendar_invitations').update({ status: response === 'yes' ? 'accepted' : response === 'no' ? 'declined' : 'maybe' }).eq('event_id', activeEvent.id).eq('invitee_email', (currentUser.email || '').toLowerCase());
+      setRsvpSelection(response);
+      await loadEventParticipation(activeEvent);
+    } catch (error) {
+      setError(error.message || 'Svaret kunde inte sparas. Kontrollera att kalenderuppdateringen är aktiverad i Supabase.');
+    } finally {
+      rsvpWrap?.querySelectorAll('[data-rsvp]').forEach((button) => { button.disabled = false; });
+    }
+  }
+
+  async function inviteMember(event) {
+    event.preventEvent?.();
+    event.preventDefault?.();
+    if (!supabase || !currentUser || !activeEvent || activeEvent.created_by !== currentUser.id) return;
+    const email = inviteEmail.value.trim().toLowerCase();
+    if (!email) return;
+    inviteForm.querySelector('button').disabled = true;
+    inviteMessage.hidden = false;
+    inviteMessage.textContent = 'Skickar inbjudan...';
+    try {
+      const { error } = await supabase.from('calendar_invitations').insert({ event_id: activeEvent.id, inviter_id: currentUser.id, invitee_email: email });
+      if (error) throw error;
+      inviteEmail.value = '';
+      inviteMessage.textContent = `Inbjudan skickad till ${email}.`;
+      await loadEventParticipation(activeEvent);
+    } catch {
+      inviteMessage.textContent = 'Inbjudan kunde inte skickas. Kontrollera e-postadressen och Supabase-inställningen.';
+    } finally {
+      inviteForm.querySelector('button').disabled = false;
+    }
   }
 
   async function loadMonth() {
@@ -222,9 +332,7 @@
       renderMonth();
     } catch (error) {
       if (request !== loadRequest || !currentUser) return;
-      announceError(['42P01', 'PGRST205'].includes(error?.code)
-        ? 'Kalendertabellen saknas. Kör kalenderns SQL-fråga i README.'
-        : 'Kalendern kunde inte laddas. Kontrollera anslutningen och försök igen.');
+      announceError(['42P01', 'PGRST205'].includes(error?.code) ? 'Kalendertabellen saknas. Kör kalenderns SQL-fråga i README.' : 'Kalendern kunde inte laddas. Kontrollera anslutningen och försök igen.');
       events = [];
       renderMonth();
     } finally {
@@ -302,7 +410,13 @@
   form.addEventListener('submit', saveEvent);
   cancelButton.addEventListener('click', closeDialog);
   $('#event-close').addEventListener('click', closeDialog);
-  editButton.addEventListener('click', closeForEdit);
+  editButton.addEventListener('click', () => {
+    mode = 'edit';
+    $('#event-dialog-title').textContent = 'Redigera händelse';
+    setReadOnly(false);
+    setError('');
+    titleInput.focus();
+  });
   deleteButton.addEventListener('click', deleteEvent);
   dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
 

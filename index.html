@@ -117,7 +117,28 @@
     <dialog id="event-dialog" class="event-dialog">
       <form id="event-form" class="event-form">
         <div class="event-dialog-heading"><div><p class="eyebrow">KALENDER</p><h2 id="event-dialog-title">Ny händelse</h2></div><button id="event-close" class="dialog-close" type="button" aria-label="Stäng">×</button></div>
-        <div id="event-details-view" class="event-details-view" hidden><p id="event-detail-date" class="event-detail-date"></p><p id="event-detail-description" class="event-detail-description"></p><p id="event-detail-author" class="event-detail-author"></p></div>
+        <div id="event-details-view" class="event-details-view" hidden>
+          <p id="event-detail-date" class="event-detail-date"></p>
+          <p id="event-detail-description" class="event-detail-description"></p>
+          <p id="event-detail-author" class="event-detail-author"></p>
+          <div class="event-rsvp-wrap">
+            <strong>Ditt svar</strong>
+            <div id="event-rsvp" class="event-rsvp" aria-label="Svar på händelsen">
+              <button type="button" data-rsvp="yes">✓ Ja</button>
+              <button type="button" data-rsvp="maybe">? Kanske</button>
+              <button type="button" data-rsvp="no">× Nej</button>
+            </div>
+          </div>
+          <div id="event-invite-wrap" class="event-invite-wrap" hidden>
+            <strong>Bjud in någon</strong>
+            <form id="event-invite-form" class="event-invite-form">
+              <input id="event-invite-email" type="email" placeholder="vän@exempel.se" autocomplete="email" required>
+              <button type="submit" class="secondary-button">Bjud in</button>
+            </form>
+            <p id="event-invite-message" class="event-invite-message" aria-live="polite" hidden></p>
+          </div>
+          <div id="event-attendees" class="event-attendees"></div>
+        </div>
         <div id="event-fields">
           <label for="event-title">Vad händer?</label>
           <input id="event-title" name="title" type="text" maxlength="120" placeholder="Till exempel: spelkväll" required>

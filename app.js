@@ -704,13 +704,15 @@ $('#post-form').addEventListener('submit', async (event) => {
 async function loadPersonalNotifications() {
   if (!supabase || !currentUser) return;
   try {
-    const { data, error } = await supabase.from('post_notifications')
-      .select('id, actor_name, post_id, comment_id, type, read_at, created_at')
-      .eq('recipient_id', currentUser.id)
-      .order('created_at', { ascending: false })
-      .limit(30);
-    if (error) throw error;
-    const notifications = data || [];
+    const [postResult, calendarResult] = await Promise.all([
+      supabase.from('post_notifications').select('id, actor_name, post_id, comment_id, type, read_at, created_at').eq('recipient_id', currentUser.id).order('created_at', { ascending: false }).limit(30),
+      supabase.from('calendar_notifications').select('id, actor_name, event_id, event_title, type, read_at, created_at').eq('recipient_id', currentUser.id).order('created_at', { ascending: false }).limit(30)
+    ]);
+    const notifications = [];
+    if (!postResult.error) (postResult.data || []).forEach((item) => notifications.push({ ...item, kind: 'post' }));
+    if (!calendarResult.error) (calendarResult.data || []).forEach((item) => notifications.push({ ...item, kind: 'calendar' }));
+    notifications.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
     const unreadCount = notifications.filter((item) => !item.read_at).length;
     const badge = $('#notification-badge');
     badge.textContent = String(unreadCount);
@@ -729,25 +731,41 @@ async function loadPersonalNotifications() {
       button.type = 'button';
       button.className = `notification-item${item.read_at ? '' : ' is-unread'}`;
       const icon = document.createElement('span');
-      icon.textContent = item.type === 'like' ? '♥' : '💬';
+      icon.textContent = item.kind === 'calendar' ? (item.type === 'invitation' ? '📅' : '✓') : (item.type === 'like' ? '♥' : '💬');
       const body = document.createElement('div');
       const title = document.createElement('strong');
-      title.textContent = item.type === 'like' ? `${item.actor_name} hjärtmarkerade ditt inlägg` : `${item.actor_name} kommenterade ditt inlägg`;
+      if (item.kind === 'calendar') {
+        title.textContent = item.type === 'invitation'
+          ? `${item.actor_name} bjöd in dig till ${item.event_title}`
+          : `${item.actor_name} svarade på ${item.event_title}`;
+      } else {
+        title.textContent = item.type === 'like' ? `${item.actor_name} hjärtmarkerade ditt inlägg` : `${item.actor_name} kommenterade ditt inlägg`;
+      }
       const time = document.createElement('time');
       time.textContent = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.created_at));
       body.append(title, time);
       button.append(icon, body);
       button.addEventListener('click', async () => {
-        await supabase.from('post_notifications').update({ read_at: new Date().toISOString() }).eq('id', item.id).eq('recipient_id', currentUser.id);
+        const table = item.kind === 'calendar' ? 'calendar_notifications' : 'post_notifications';
+        await supabase.from(table).update({ read_at: new Date().toISOString() }).eq('id', item.id).eq('recipient_id', currentUser.id);
         $('#notification-panel').hidden = true;
         $('#notification-button').setAttribute('aria-expanded', 'false');
-        showPage('feed');
-        await loadFeed();
-        const postCard = [...document.querySelectorAll('.post-card')].find((card) => card.dataset && card.dataset.postId === String(item.post_id));
-        if (postCard) {
-          postCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          postCard.classList.add('post-highlight');
-          setTimeout(() => postCard.classList.remove('post-highlight'), 1800);
+        if (item.kind === 'calendar') {
+          showPage('calendar');
+          await calendarPage.loadMonth();
+          setTimeout(() => {
+            const eventButton = [...document.querySelectorAll('.calendar-event-chip, .agenda-event-summary')].find((button) => button.textContent.includes(item.event_title));
+            if (eventButton) eventButton.click();
+          }, 50);
+        } else {
+          showPage('feed');
+          await loadFeed();
+          const postCard = [...document.querySelectorAll('.post-card')].find((card) => card.dataset && card.dataset.postId === String(item.post_id));
+          if (postCard) {
+            postCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            postCard.classList.add('post-highlight');
+            setTimeout(() => postCard.classList.remove('post-highlight'), 1800);
+          }
         }
         loadPersonalNotifications();
       });
@@ -760,7 +778,10 @@ async function loadPersonalNotifications() {
 
 async function markAllNotificationsRead() {
   if (!supabase || !currentUser) return;
-  await supabase.from('post_notifications').update({ read_at: new Date().toISOString() }).eq('recipient_id', currentUser.id).is('read_at', null);
+  await Promise.all([
+    supabase.from('post_notifications').update({ read_at: new Date().toISOString() }).eq('recipient_id', currentUser.id).is('read_at', null),
+    supabase.from('calendar_notifications').update({ read_at: new Date().toISOString() }).eq('recipient_id', currentUser.id).is('read_at', null)
+  ]);
   $('#notification-badge').hidden = true;
   document.querySelectorAll('.notification-item').forEach((item) => item.classList.remove('is-unread'));
 }
@@ -832,6 +853,7 @@ function startNotificationMonitoring() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'calendar_events' }, (payload) => handleRealtimeInsert('calendar', 'calendar_events', 'created_by', payload))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'film_reviews' }, (payload) => handleRealtimeInsert('films', 'film_reviews', 'author_id', payload))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'post_notifications', filter: `recipient_id=eq.${currentUser.id}` }, () => loadPersonalNotifications())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'calendar_notifications', filter: `recipient_id=eq.${currentUser.id}` }, () => loadPersonalNotifications())
       .subscribe();
   }
   if (typeof clearInterval === 'function') clearInterval(notificationTimer);

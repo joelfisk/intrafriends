@@ -52,6 +52,10 @@ TMDb tillhandahåller inte Rotten Tomatoes-betyg, så Film-sidan samlar inte lä
 
 Öppna `supabase-social.sql` i Supabase SQL Editor och kör hela frågan. Den skapar tabellerna för hjärtan, kommentarer och personliga notiser tillsammans med behörigheter och triggers. Alla inloggade medlemmar kan hjärtmarkera och kommentera, och den som skrev inlägget får en notis i bjällran när någon annan kommenterar eller hjärtmarkerar. Klicka på en notis för att gå till inlägget. Notiserna kan markeras som lästa via bjällran.
 
+### Aktivera kalenderinbjudningar och svar
+
+Öppna `supabase-kalender-inbjudningar.sql` i Supabase SQL Editor och kör hela frågan. Den skapar inbjudningar, svar Ja/Kanske/Nej och notiser för kalenderhändelser. Skaparen av en händelse kan skriva in en väns e-postadress och bjuda in den användaren. Alla inloggade medlemmar kan också svara på en händelse direkt, även utan inbjudan. Inbjudningar och svar visas i bjällran.
+
 ## 2. Koppla sidan
 
 1. Hitta projektets **Project URL** och publika **publishable key** eller **anon key** i Supabases anslutnings- eller API-inställningar.

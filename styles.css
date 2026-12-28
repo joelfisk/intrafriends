@@ -186,7 +186,7 @@ textarea:focus:not(:focus-visible) { outline: none; }
 .film-card-title-wrap { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; min-width: 0; }
 .film-card-title-wrap h3 { margin: 0; overflow-wrap: anywhere; font-size: 19px; letter-spacing: -.4px; }
 .film-year { color: var(--muted); font-size: 13px; }
-.film-member-score { display: flex; align-items: baseline; flex: 0 0 auto; gap: 2px; padding: 7px 10px; border-radius: 9px; background: #e9edff; color: #3447cb; }
+.film-member-score { display: flex; align-items: baseline; flex: 0 0 auto; gap: 2px; padding: 7px 10px; border-radius: 9px; background: #e9edff; color: #3447cb; font-size: 12px; font-weight: 700; }
 .film-member-score strong { font-size: 20px; }
 .film-member-score span { color: #606db5; font-size: 11px; }
 .film-metadata { display: flex; flex-wrap: wrap; gap: 6px 15px; margin-top: 11px; color: #48536b; font-size: 11px; }
@@ -228,6 +228,34 @@ textarea:focus:not(:focus-visible) { outline: none; }
 .setup-card p, .loading { color: var(--muted); }
 .loading { padding: 100px 40px; text-align: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.notification-wrap { position: relative; }
+.notification-button { position: relative; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--ink); }
+.notification-button:hover { background: #edf0ff; }
+.notification-badge { position: absolute; top: -4px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 9px; background: #ef3d4d; color: #fff; font-size: 10px; font-weight: 800; }
+.notification-panel { position: absolute; z-index: 30; top: 49px; right: -54px; width: 340px; max-height: 430px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 16px 45px rgba(27, 38, 75, .16); }
+.notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.notification-list { max-height: 360px; overflow-y: auto; }
+.notification-item { width: 100%; display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border: 0; border-bottom: 1px solid #eef1f6; background: #fff; text-align: left; color: var(--ink); }
+.notification-item:hover { background: #f7f8fd; }
+.notification-item.is-unread { background: #f1f3ff; }
+.notification-item strong { display: block; font-size: 12px; line-height: 1.45; }
+.notification-item time { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.post-actions { display: flex; align-items: center; gap: 9px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.like-button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 8px 12px; border: 1px solid #dce2ee; border-radius: 20px; background: #fff; color: #526078; font-size: 12px; font-weight: 700; }
+.like-button.is-liked { border-color: #ffd0d6; background: #fff0f2; color: #d92d45; }
+.comment-count { color: var(--muted); font-size: 12px; }
+.comments { margin-top: 14px; }
+.comment-list { display: grid; gap: 8px; }
+.comment { display: flex; gap: 8px; align-items: flex-start; }
+.comment-avatar { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #e9edff; color: #4051bd; font-size: 11px; font-weight: 800; }
+.comment-body { min-width: 0; flex: 1; padding: 8px 10px; border-radius: 9px; background: #f4f6fb; }
+.comment-body strong { display: block; font-size: 11px; }
+.comment-body p { margin: 3px 0 0; color: #404b63; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-form { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.comment-form input { flex: 1; min-width: 0; height: 38px; border: 1px solid #dce2ee; border-radius: 20px; padding: 0 13px; background: #fafbfe; color: var(--ink); }
+.comment-form button { flex: 0 0 auto; }
+.notification-empty { margin: 0; padding: 22px 16px; color: var(--muted); text-align: center; }
+.post-highlight { box-shadow: 0 0 0 3px #9daafd, 0 10px 35px rgba(69, 89, 232, .14); transition: box-shadow .2s ease; }
 @media (max-width: 1050px) { .site-footer { margin: 0 42px; } }
 @media (max-width: 1050px) { .film-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .film-search { grid-column: span 2; } }
 @media (max-width: 700px) { .topbar { height: 65px; } .topbar-inner { padding: 0 20px; } .brand { font-size: 20px; } .header-note, .account-label { display: none; } .login-layout { min-height: auto; padding: 55px 20px 65px; grid-template-columns: 1fr; gap: 35px; } .login-intro h1 { font-size: 42px; } .login-card { padding: 27px; } .feed-layout { display: block; padding: 35px 16px 75px; } .sidebar { display: none; } .feed-heading h1 { font-size: 42px; } .heading-spark { width: 46px; height: 46px; font-size: 23px; } .composer, .post-card { padding: 18px; } .site-footer { margin: 0 20px; } .setup-card { margin: 35px auto; padding: 30px 20px; } }
@@ -252,13 +280,8 @@ textarea:focus:not(:focus-visible) { outline: none; }
 	.event-form { padding: 20px; }
 	.event-dialog-actions { gap: 6px; }
 	.event-dialog-actions .primary-button, .event-dialog-actions .secondary-button { padding: 12px; }
-	.film-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.film-search { grid-column: 1 / -1; }
-	.films-toolbar { align-items: flex-start; }
-	.films-toolbar .primary-button { padding: 11px 12px; font-size: 11px; }
-	.film-card { padding: 16px; }
-	.film-card-main { gap: 11px; }
-	.film-card-poster, .film-card-poster-placeholder { flex-basis: 62px; width: 62px; height: 93px; }
-	.film-card-title-wrap h3 { font-size: 17px; }
-	.film-form-grid { gap: 0 10px; }
+	.account-menu { gap: 8px; }
+	.notification-panel { position: fixed; top: 58px; left: 12px; right: 12px; width: auto; }
+	.notification-heading { padding: 12px 14px 8px; }
+	.comment-form { align-items: stretch; }
 }

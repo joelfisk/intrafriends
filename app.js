@@ -380,6 +380,7 @@ function addPostEditor(card, top, post, text, image) {
 function renderPost(post) {
   const card = document.createElement('article');
   card.className = 'post-card';
+  if (card.dataset) card.dataset.postId = String(post.id);
   const top = document.createElement('div');
   top.className = 'post-top';
   const identity = document.createElement('div');
@@ -405,13 +406,110 @@ function renderPost(post) {
   img.addEventListener('error', async () => {
     if (!currentUser || !post.image_path) return;
     const { data } = await supabase.storage.from('post-images').createSignedUrl(post.image_path, 3600);
-    if (data?.signedUrl && currentUser) {
-      post.image_url = data.signedUrl;
-      img.src = data.signedUrl;
-    }
+    if (data?.signedUrl && currentUser) { post.image_url = data.signedUrl; img.src = data.signedUrl; }
   }, { once: true });
   if (currentUser?.id === post.author_id) addPostEditor(card, top, post, text, img);
   card.append(img);
+
+  post.likes = post.likes || [];
+  post.comments = post.comments || [];
+  const actions = document.createElement('div');
+  actions.className = 'post-actions';
+  const likeButton = document.createElement('button');
+  likeButton.type = 'button';
+  likeButton.className = 'like-button';
+  const commentCount = document.createElement('span');
+  commentCount.className = 'comment-count';
+
+  function updateLikeUi() {
+    const liked = post.likes.some((like) => like.user_id === currentUser?.id);
+    if (likeButton.classList) likeButton.classList.toggle('is-liked', liked);
+    likeButton.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    likeButton.textContent = `${liked ? '♥' : '♡'} ${post.likes.length}`;
+  }
+  function updateCommentCount() {
+    commentCount.textContent = `${post.comments.length} ${post.comments.length === 1 ? 'kommentar' : 'kommentarer'}`;
+  }
+  updateLikeUi();
+  updateCommentCount();
+  likeButton.addEventListener('click', async () => {
+    if (!currentUser) return;
+    likeButton.disabled = true;
+    const liked = post.likes.some((like) => like.user_id === currentUser.id);
+    try {
+      if (liked) {
+        const { error } = await supabase.from('post_likes').delete().eq('post_id', post.id).eq('user_id', currentUser.id);
+        if (error) throw error;
+        post.likes = post.likes.filter((like) => like.user_id !== currentUser.id);
+      } else {
+        const like = { post_id: post.id, user_id: currentUser.id, actor_name: displayName(currentUser) };
+        const { error } = await supabase.from('post_likes').insert(like);
+        if (error) throw error;
+        post.likes.push(like);
+      }
+      updateLikeUi();
+    } catch {
+      likeButton.title = 'Kunde inte uppdatera hjärtat. Kontrollera att sociala tabellerna är aktiverade.';
+    } finally { likeButton.disabled = false; }
+  });
+  actions.append(likeButton, commentCount);
+  card.append(actions);
+
+  const comments = document.createElement('section');
+  comments.className = 'comments';
+  const commentList = document.createElement('div');
+  commentList.className = 'comment-list';
+  function renderComments() {
+    commentList.replaceChildren();
+    post.comments.forEach((comment) => {
+      const row = document.createElement('div');
+      row.className = 'comment';
+      const commentAvatar = avatar(comment.author_name);
+      commentAvatar.className = 'comment-avatar';
+      const body = document.createElement('div');
+      body.className = 'comment-body';
+      const commentName = document.createElement('strong');
+      commentName.textContent = comment.author_name;
+      const commentText = document.createElement('p');
+      commentText.textContent = comment.content;
+      body.append(commentName, commentText);
+      row.append(commentAvatar, body);
+      commentList.append(row);
+    });
+  }
+  renderComments();
+  comments.append(commentList);
+  const commentForm = document.createElement('form');
+  commentForm.className = 'comment-form';
+  const commentInput = document.createElement('input');
+  commentInput.type = 'text';
+  commentInput.maxLength = 1000;
+  commentInput.placeholder = 'Skriv en kommentar...';
+  commentInput.setAttribute('aria-label', 'Kommentar');
+  const commentSubmit = document.createElement('button');
+  commentSubmit.type = 'submit';
+  commentSubmit.className = 'secondary-button';
+  commentSubmit.textContent = 'Skicka';
+  commentForm.append(commentInput, commentSubmit);
+  commentForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const content = commentInput.value.trim();
+    if (!content || !currentUser) return;
+    commentSubmit.disabled = true;
+    try {
+      const values = { post_id: post.id, content };
+      const { data, error } = await supabase.from('post_comments').insert(values).select('id, post_id, author_id, author_name, content, created_at').maybeSingle();
+      if (error) throw error;
+      post.comments.push(data || { ...values, author_id: currentUser.id, author_name: displayName(currentUser), created_at: new Date().toISOString() });
+      commentInput.value = '';
+      renderComments();
+      updateCommentCount();
+    } catch {
+      commentInput.title = 'Kommentaren kunde inte sparas. Kontrollera att sociala tabellerna är aktiverade.';
+    } finally { commentSubmit.disabled = false; }
+  });
+  comments.append(commentForm);
+  card.append(comments);
   return card;
 }
 
@@ -431,6 +529,25 @@ function updateFeedSummary() {
   }
 }
 
+async function loadPostSocial(posts) {
+  if (!posts.length) return;
+  const postIds = posts.map((post) => post.id);
+  try {
+    const [likesResult, commentsResult] = await Promise.all([
+      supabase.from('post_likes').select('post_id, user_id, actor_name').in('post_id', postIds),
+      supabase.from('post_comments').select('id, post_id, author_id, author_name, content, created_at').in('post_id', postIds).order('created_at', { ascending: true })
+    ]);
+    const likes = likesResult.error ? [] : (likesResult.data || []);
+    const comments = commentsResult.error ? [] : (commentsResult.data || []);
+    posts.forEach((post) => {
+      post.likes = likes.filter((like) => like.post_id === post.id);
+      post.comments = comments.filter((comment) => comment.post_id === post.id);
+    });
+  } catch {
+    posts.forEach((post) => { post.likes = []; post.comments = []; });
+  }
+}
+
 async function loadFeed() {
   const version = viewVersion;
   const feed = $('#feed');
@@ -446,6 +563,7 @@ async function loadFeed() {
     const { data: image } = await supabase.storage.from('post-images').createSignedUrl(post.image_path, 3600);
     return { ...post, image_url: image?.signedUrl };
   }));
+  await loadPostSocial(posts);
   if (version !== viewVersion || !currentUser) return;
   feed.replaceChildren();
   posts.forEach((post) => feed.append(renderPost(post)));
@@ -480,6 +598,7 @@ async function setSession(session) {
   $('#composer-avatar').textContent = name.charAt(0).toLocaleUpperCase('sv-SE');
   showView('feed');
   await loadFeed();
+  await loadPersonalNotifications();
   startNotificationMonitoring();
 }
 
@@ -582,28 +701,96 @@ $('#post-form').addEventListener('submit', async (event) => {
   }
 });
 
+async function loadPersonalNotifications() {
+  if (!supabase || !currentUser) return;
+  try {
+    const { data, error } = await supabase.from('post_notifications')
+      .select('id, actor_name, post_id, comment_id, type, read_at, created_at')
+      .eq('recipient_id', currentUser.id)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error) throw error;
+    const notifications = data || [];
+    const unreadCount = notifications.filter((item) => !item.read_at).length;
+    const badge = $('#notification-badge');
+    badge.textContent = String(unreadCount);
+    badge.hidden = unreadCount === 0;
+    const list = $('#notification-list');
+    list.replaceChildren();
+    if (!notifications.length) {
+      const empty = document.createElement('p');
+      empty.className = 'notification-empty';
+      empty.textContent = 'Inga notiser ännu.';
+      list.append(empty);
+      return;
+    }
+    notifications.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `notification-item${item.read_at ? '' : ' is-unread'}`;
+      const icon = document.createElement('span');
+      icon.textContent = item.type === 'like' ? '♥' : '💬';
+      const body = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = item.type === 'like' ? `${item.actor_name} hjärtmarkerade ditt inlägg` : `${item.actor_name} kommenterade ditt inlägg`;
+      const time = document.createElement('time');
+      time.textContent = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.created_at));
+      body.append(title, time);
+      button.append(icon, body);
+      button.addEventListener('click', async () => {
+        await supabase.from('post_notifications').update({ read_at: new Date().toISOString() }).eq('id', item.id).eq('recipient_id', currentUser.id);
+        $('#notification-panel').hidden = true;
+        $('#notification-button').setAttribute('aria-expanded', 'false');
+        showPage('feed');
+        await loadFeed();
+        const postCard = [...document.querySelectorAll('.post-card')].find((card) => card.dataset && card.dataset.postId === String(item.post_id));
+        if (postCard) {
+          postCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          postCard.classList.add('post-highlight');
+          setTimeout(() => postCard.classList.remove('post-highlight'), 1800);
+        }
+        loadPersonalNotifications();
+      });
+      list.append(button);
+    });
+  } catch {
+    // Sociala tabeller är ännu inte aktiverade eller kunde inte läsas.
+  }
+}
+
+async function markAllNotificationsRead() {
+  if (!supabase || !currentUser) return;
+  await supabase.from('post_notifications').update({ read_at: new Date().toISOString() }).eq('recipient_id', currentUser.id).is('read_at', null);
+  $('#notification-badge').hidden = true;
+  document.querySelectorAll('.notification-item').forEach((item) => item.classList.remove('is-unread'));
+}
+
+$('#notification-button').addEventListener('click', () => {
+  const panel = $('#notification-panel');
+  panel.hidden = !panel.hidden;
+  $('#notification-button').setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+  if (!panel.hidden) loadPersonalNotifications();
+});
+$('#notification-mark-all').addEventListener('click', markAllNotificationsRead);
+
+if (typeof document.addEventListener === 'function') document.addEventListener('click', (event) => {
+  if (event.target.closest && !event.target.closest('.notification-wrap')) {
+    $('#notification-panel').hidden = true;
+    $('#notification-button').setAttribute('aria-expanded', 'false');
+  }
+});
+
 function setPageNotice(page, visible) {
   document.querySelectorAll(`[data-notice-for="${page}"]`).forEach((badge) => {
     badge.hidden = !visible;
   });
 }
 
-function clearPageNotice(page) {
-  setPageNotice(page, false);
-}
+function clearPageNotice(page) { setPageNotice(page, false); }
 
-function notificationKey(page) {
-  return `hmt-notice-baseline:${currentUser?.id || 'guest'}:${page}`;
-}
-
-function getNotificationBaseline(page) {
-  return localStorage.getItem(notificationKey(page)) || '';
-}
-
-function setNotificationBaseline(page, value) {
-  if (!value) return;
-  localStorage.setItem(notificationKey(page), value);
-}
+function notificationKey(page) { return `hmt-notice-baseline:${currentUser?.id || 'guest'}:${page}`; }
+function getNotificationBaseline(page) { return localStorage.getItem(notificationKey(page)) || ''; }
+function setNotificationBaseline(page, value) { if (value) localStorage.setItem(notificationKey(page), value); }
 
 async function checkForNewItems(page, table, authorField) {
   if (!supabase || !currentUser) return;
@@ -611,17 +798,12 @@ async function checkForNewItems(page, table, authorField) {
     const { data, error } = await supabase.from(table).select(`created_at, ${authorField}`).order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (error || !data?.created_at) return;
     const baseline = getNotificationBaseline(page);
-    if (!baseline) {
-      setNotificationBaseline(page, data.created_at);
-      return;
-    }
+    if (!baseline) { setNotificationBaseline(page, data.created_at); return; }
     if (new Date(data.created_at).getTime() > new Date(baseline).getTime()) {
       setNotificationBaseline(page, data.created_at);
       if (data[authorField] !== currentUser.id && activePage !== page) setPageNotice(page, true);
     }
-  } catch {
-    // Behåll notiserna vid tillfälliga anslutningsfel.
-  }
+  } catch {}
 }
 
 async function seedNotificationBaselines() {
@@ -649,6 +831,7 @@ function startNotificationMonitoring() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (payload) => handleRealtimeInsert('feed', 'posts', 'author_id', payload))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'calendar_events' }, (payload) => handleRealtimeInsert('calendar', 'calendar_events', 'created_by', payload))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'film_reviews' }, (payload) => handleRealtimeInsert('films', 'film_reviews', 'author_id', payload))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'post_notifications', filter: `recipient_id=eq.${currentUser.id}` }, () => loadPersonalNotifications())
       .subscribe();
   }
   if (typeof clearInterval === 'function') clearInterval(notificationTimer);
@@ -657,6 +840,7 @@ function startNotificationMonitoring() {
       checkForNewItems('feed', 'posts', 'author_id');
       checkForNewItems('calendar', 'calendar_events', 'created_by');
       checkForNewItems('films', 'film_reviews', 'author_id');
+      loadPersonalNotifications();
     }, 30000);
   }
 }

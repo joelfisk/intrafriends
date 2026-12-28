@@ -48,6 +48,10 @@ TMDb:s API är gratis för icke-kommersiellt bruk enligt deras [FAQ](https://dev
 
 TMDb tillhandahåller inte Rotten Tomatoes-betyg, så Film-sidan samlar inte längre in eller visar Tomatometer/Popcornmeter. Rotten Tomatoes beskriver API- och datafeed-åtkomst som licensierad; vi använder därför ingen skrapning eller inofficiell API-nyckel. Se [Rotten Tomatoes licensinformation](https://www.rottentomatoes.com/help_desk/licensing) om ni vill ansöka om officiell dataåtkomst.
 
+### Aktivera kommentarer, hjärtan och personliga notiser
+
+Öppna `supabase-social.sql` i Supabase SQL Editor och kör hela frågan. Den skapar tabellerna för hjärtan, kommentarer och personliga notiser tillsammans med behörigheter och triggers. Alla inloggade medlemmar kan hjärtmarkera och kommentera, och den som skrev inlägget får en notis i bjällran när någon annan kommenterar eller hjärtmarkerar. Klicka på en notis för att gå till inlägget. Notiserna kan markeras som lästa via bjällran.
+
 ## 2. Koppla sidan
 
 1. Hitta projektets **Project URL** och publika **publishable key** eller **anon key** i Supabases anslutnings- eller API-inställningar.

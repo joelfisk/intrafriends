@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6fb">
   <title>HMT | Flöde</title>
-  <link rel="stylesheet" href="styles.css?v=5df2da3">
+  <link rel="stylesheet" href="styles.css?v=calendar-sync-1">
   <script src="config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" defer></script>
   <script src="rich-text.js" defer></script>
-  <script src="calendar.js?v=5df2da3" defer></script>
+  <script src="calendar.js?v=calendar-sync-1" defer></script>
   <script src="films.js" defer></script>
-  <script src="app.js?v=5df2da3" defer></script>
+  <script src="app.js?v=calendar-sync-1" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -74,6 +74,7 @@
         </nav>
         <section id="feed-page">
           <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Flödet<span class="heading-dot">.</span></h1><p>Senaste nytt från gänget.</p></div><div class="heading-spark" aria-hidden="true">↗</div></div>
+          <button type="button" class="upcoming-event" aria-haspopup="dialog" hidden></button>
         <form id="post-form" class="composer">
           <div class="composer-top"><span id="composer-avatar" class="avatar">V</span><div><strong>Nytt inlägg</strong><span>Skriv något eller lägg till en bild.</span></div></div>
           <div id="post-editor"></div>
@@ -87,6 +88,27 @@
         </section>
         <section id="calendar-page" class="calendar-page" hidden>
           <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Kalender<span class="heading-dot">.</span></h1><p>Gemensamma händelser.</p></div><div class="heading-spark" aria-hidden="true">▣</div></div>
+          <details id="calendar-sync" class="calendar-sync">
+            <summary>Synka kalendern</summary>
+            <div class="sync-panel">
+              <strong>Alla händelser i din kalenderapp</strong>
+              <p>Prenumerationen visar även händelser du tackat nej till. Du svarar och redigerar här på HMT. Kalenderappen bestämmer hur ofta den hämtar ändringar.</p>
+              <p>Håll länken hemlig. Alla som har den kan läsa händelsernas rubriker, tider och beskrivningar utan att logga in.</p>
+              <button type="button" class="secondary-button" id="sync-create" hidden>Skapa personlig länk</button>
+              <div id="sync-options" hidden>
+                <div class="sync-actions">
+                  <a id="sync-apple" class="primary-button" rel="noreferrer">Öppna i Apple Kalender</a>
+                  <button type="button" class="secondary-button" id="sync-copy">Kopiera länk</button>
+                </div>
+                <input id="sync-url" aria-label="Personlig prenumerationslänk" readonly hidden>
+                <p><strong>Android och Google Kalender</strong><br>Öppna Google Kalender på datorn. Välj Andra kalendrar → + → Från webbadress och klistra in länken. Visa sedan HMT i appen på mobilen med samma konto.</p>
+                <p><strong>Outlook och andra appar</strong><br>Välj att prenumerera på en kalender från webben och klistra in länken.</p>
+                <button type="button" class="text-button" id="sync-revoke">Stäng av länken på alla enheter</button>
+              </div>
+              <p id="sync-message" role="status" hidden></p>
+            </div>
+          </details>
+          <button type="button" class="upcoming-event" aria-haspopup="dialog" hidden></button>
           <div class="calendar-toolbar">
             <div class="calendar-month-controls"><button id="calendar-prev" class="calendar-arrow" type="button" aria-label="Föregående månad">‹</button><h2 id="calendar-month" aria-live="polite"></h2><button id="calendar-next" class="calendar-arrow" type="button" aria-label="Nästa månad">›</button></div>
             <div class="calendar-toolbar-actions"><button id="calendar-today" class="secondary-button" type="button">Idag</button><button id="calendar-add" class="primary-button" type="button">+ Ny händelse</button></div>
@@ -122,7 +144,8 @@
           <p id="event-detail-description" class="event-detail-description"></p>
           <p id="event-detail-author" class="event-detail-author"></p>
           <div class="event-rsvp-wrap">
-            <strong>Ditt svar</strong>
+            <strong id="event-rsvp-heading">Ditt svar</strong>
+            <button type="button" class="accepted-response" id="event-change-response" hidden>✓ Du kommer <span>Ändra svar</span></button>
             <div id="event-rsvp" class="event-rsvp" aria-label="Svar på händelsen">
               <button type="button" data-rsvp="yes">✓ Ja</button>
               <button type="button" data-rsvp="maybe">? Kanske</button>

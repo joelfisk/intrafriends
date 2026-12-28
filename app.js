@@ -35,7 +35,7 @@ function showError(element, message) {
   element.hidden = !message;
 }
 
-function showPage(page) {
+function showPage(page, eventId) {
   activePage = page;
   document.title = page === 'calendar' ? 'HMT | Kalender' : page === 'films' ? 'HMT | Film' : 'HMT | Flöde';
   $('#feed-page').hidden = page !== 'feed';
@@ -48,9 +48,14 @@ function showPage(page) {
     else button.removeAttribute('aria-current');
   });
   clearPageNotice(page);
+  if (page === 'calendar' && eventId) return calendarPage.openById(eventId);
   if (page === 'calendar') calendarPage.loadMonth();
   if (page === 'films') filmsPage.loadReviews();
 }
+
+document.querySelectorAll('.upcoming-event').forEach((banner) => {
+  banner.addEventListener('click', () => showPage('calendar', banner.dataset.eventId));
+});
 
 document.querySelectorAll('[data-page]').forEach((button) => {
   button.addEventListener('click', () => showPage(button.dataset.page));
@@ -751,8 +756,7 @@ async function loadPersonalNotifications() {
         $('#notification-panel').hidden = true;
         $('#notification-button').setAttribute('aria-expanded', 'false');
         if (item.kind === 'calendar') {
-          showPage('calendar');
-          await calendarPage.openById(item.event_id);
+          await showPage('calendar', item.event_id);
         } else {
           showPage('feed');
           await loadFeed();
@@ -857,6 +861,7 @@ function startNotificationMonitoring() {
     notificationTimer = setInterval(() => {
       checkForNewItems('feed', 'posts', 'author_id');
       checkForNewItems('calendar', 'calendar_events', 'created_by');
+      calendarPage.loadUpcoming();
       checkForNewItems('films', 'film_reviews', 'author_id');
       loadPersonalNotifications();
     }, 30000);

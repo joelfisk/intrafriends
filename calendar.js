@@ -18,6 +18,7 @@
   const deleteButton = $('#event-delete');
   const errorMessage = $('#event-error');
   const rsvpWrap = $('#event-rsvp');
+  const changeResponse = $('#event-change-response');
   const inviteWrap = $('#event-invite-wrap');
   const inviteForm = $('#event-invite-form');
   const inviteEmail = $('#event-invite-email');
@@ -33,6 +34,73 @@
   let mode = 'create';
   let loadRequest = 0;
   let participationRequest = 0;
+  let upcomingRequest = 0;
+  const banners = document.querySelectorAll('.upcoming-event');
+
+  const sync = $('#calendar-sync');
+  const syncUrl = $('#sync-url');
+  const syncApple = $('#sync-apple');
+  const syncCreate = $('#sync-create');
+  const syncMessage = $('#sync-message');
+  let syncRequest = 0;
+
+  function resetSync() {
+    syncRequest++;
+    syncUrl.value = '';
+    syncUrl.hidden = true;
+    syncApple.removeAttribute('href');
+    syncCreate.hidden = true;
+    $('#sync-options').hidden = true;
+    syncMessage.hidden = true;
+  }
+
+  function syncStatus(message) {
+    syncMessage.textContent = message;
+    syncMessage.hidden = !message;
+  }
+
+  async function manageSync(operation) {
+    resetSync();
+    if (!currentUser || !sync.open) return;
+    const request = syncRequest;
+    syncStatus('Hämtar inställningar…');
+    try {
+      const { data: token, error } = await supabase.rpc('hmt_calendar_link', { operation });
+      if (request !== syncRequest) return;
+      if (error) throw error;
+      if (token) {
+        const base = window.APP_CONFIG.supabaseUrl.replace(/\/$/, '');
+        syncUrl.value = base + '/functions/v1/calendar-feed/' + token + '.ics';
+        syncApple.href = syncUrl.value.replace(/^https:/, 'webcal:');
+        $('#sync-options').hidden = false;
+      } else {
+        syncCreate.hidden = false;
+      }
+      syncStatus(operation === 'revoke' ? 'Länken är avstängd. Ta bort prenumerationen i din kalenderapp för att rensa tidigare hämtade händelser.' : '');
+    } catch (error) {
+      if (request === syncRequest) syncStatus(error?.code === 'PGRST202'
+        ? 'Kalendersynk är inte aktiverad i Supabase ännu.'
+        : 'Kunde inte hämta inställningarna. Stäng och öppna panelen för att försöka igen.');
+    }
+  }
+
+  sync.addEventListener('toggle', () => manageSync('read'));
+  syncCreate.addEventListener('click', () => manageSync('create'));
+  $('#sync-revoke').addEventListener('click', () => {
+    if (window.confirm('Sluta uppdatera alla kalenderappar som använder den här länken?')) return manageSync('revoke');
+  });
+  $('#sync-copy').addEventListener('click', async () => {
+    const request = syncRequest;
+    try {
+      await navigator.clipboard.writeText(syncUrl.value);
+      if (request === syncRequest) syncStatus('Länken är kopierad.');
+    } catch {
+      if (request !== syncRequest) return;
+      syncUrl.hidden = false;
+      syncUrl.select();
+      syncStatus('Kopiera den markerade länken.');
+    }
+  });
 
   function toDateKey(date) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -215,7 +283,19 @@
     activeEvent = null;
   }
 
+  function collapseResponse(accepted) {
+    changeResponse.hidden = !accepted;
+    $('#event-rsvp-heading').hidden = accepted;
+    rsvpWrap.hidden = accepted;
+  }
+
+  changeResponse.addEventListener('click', () => {
+    collapseResponse(false);
+    rsvpWrap.querySelector('[aria-pressed="true"]')?.focus();
+  });
+
   function setRsvpSelection(response) {
+    collapseResponse(response === 'yes');
     if (!rsvpWrap || typeof rsvpWrap.querySelectorAll !== 'function') return;
     rsvpWrap?.querySelectorAll('[data-rsvp]').forEach((button) => {
       button.classList.toggle('is-selected', button.dataset.rsvp === response);
@@ -293,6 +373,7 @@
       const values = { event_id: event.id, user_id: user.id, user_name: user.email || 'Okänd', response, updated_at: new Date().toISOString() };
       const { error } = await supabase.from('calendar_rsvps').upsert(values, { onConflict: 'event_id,user_id' });
       if (error) throw error;
+      loadUpcoming();
       if (event !== activeEvent) return;
       setRsvpSelection(response);
       const status = { yes: 'accepted', no: 'declined', maybe: 'maybe' }[response];
@@ -334,6 +415,65 @@
         : 'Inbjudan kunde inte skickas. Försök igen.';
     } finally {
       button.disabled = false;
+    }
+  }
+
+  function renderUpcoming(event, accepted = false) {
+    for (const banner of banners) {
+      banner.classList.toggle('is-accepted', accepted);
+      banner.hidden = !event;
+      banner.replaceChildren();
+      if (!event) {
+        delete banner.dataset.eventId;
+        continue;
+      }
+      banner.dataset.eventId = event.id;
+      const date = localDate(event.event_date);
+      const badge = document.createElement('span');
+      badge.className = 'upcoming-date';
+      badge.setAttribute('aria-hidden', 'true');
+      const monthLabel = document.createElement('span');
+      monthLabel.textContent = date.toLocaleDateString('sv-SE', { month: 'short' }).replace('.', '');
+      const day = document.createElement('strong');
+      day.textContent = date.getDate();
+      badge.append(monthLabel, day);
+
+      const info = document.createElement('span');
+      info.className = 'upcoming-info';
+      const label = document.createElement('small');
+      label.textContent = accepted ? '✓ Du kommer' : 'Nästa händelse';
+      const title = document.createElement('strong');
+      title.textContent = event.title;
+      const when = document.createElement('span');
+      when.textContent = fullDate(event.event_date) + (event.event_time ? ' · ' + event.event_time.slice(0, 5) : ' · Hela dagen');
+      info.append(label, title, when);
+      const action = document.createElement('span');
+      action.className = 'upcoming-action';
+      action.textContent = accepted ? 'Visa' : 'Visa och svara';
+      banner.append(badge, info, action);
+    }
+  }
+
+  async function loadUpcoming() {
+    if (!currentUser || !supabase) return;
+    const request = ++upcomingRequest;
+    const now = new Date();
+    const today = toDateKey(now);
+    const time = [now.getHours(), now.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
+    try {
+      const { data, error } = await supabase.from('calendar_events')
+        .select('id, title, event_date, event_time')
+        .gte('event_date', today)
+        .or(`event_date.gt.${today},event_time.is.null,event_time.gte.${time}`)
+        .order('event_date').order('event_time', { nullsFirst: false }).order('title').order('id')
+        .limit(1).maybeSingle();
+      if (request !== upcomingRequest) return;
+      if (error || !data) return renderUpcoming(null);
+      const { data: reply } = await supabase.from('calendar_rsvps').select('response')
+        .eq('event_id', data.id).eq('user_id', currentUser.id).maybeSingle();
+      if (request === upcomingRequest) renderUpcoming(data, reply?.response === 'yes');
+    } catch {
+      if (request === upcomingRequest) renderUpcoming(null);
     }
   }
 
@@ -397,6 +537,7 @@
         result = await supabase.from('calendar_events').insert(values).select('id').maybeSingle();
       }
       if (result.error || !result.data) throw result.error || new Error('Händelsen kunde inte sparas.');
+      loadUpcoming();
       selectedDate = eventDate;
       month = makeDate(Number(eventDate.slice(0, 4)), Number(eventDate.slice(5, 7)) - 1, 1);
       let warning = '';
@@ -435,6 +576,7 @@
       const { data, error } = await supabase.from('calendar_events').delete().eq('id', activeEvent.id).eq('created_by', currentUser.id).select('id').maybeSingle();
       if (error || !data) throw error || new Error('Händelsen kunde inte tas bort.');
       closeDialog();
+      loadUpcoming();
       await loadMonth();
     } catch {
       setError('Händelsen kunde inte tas bort. Kontrollera anslutningen och försök igen.');
@@ -483,7 +625,12 @@
     setContext(client, user) {
       loadRequest++;
       supabase = client;
+      sync.open = false;
+      resetSync();
       currentUser = user;
+      upcomingRequest++;
+      renderUpcoming(null);
+      if (user) loadUpcoming();
       if (!user) {
         events = [];
         grid.replaceChildren();
@@ -491,6 +638,7 @@
         announceError('');
       }
     },
+    loadUpcoming,
     openById,
     loadMonth,
     renderMonth

@@ -13,6 +13,15 @@ En enkel, mobilanpassad sida för en privat grupp. Medlemmar loggar in med e-pos
 
 Stängd registrering är viktig: annars kan vem som helst skapa ett konto och läsa flödet. Alla inloggade medlemmar kan läsa alla inlägg och bilder. Bara den som skapade ett inlägg kan redigera eller ta bort det.
 
+### Prenumerera på HMT-kalendern
+
+1. Kontrollera att kalendern finns och att nya registreringar och anonym inloggning är avstängda. Kör [supabase-kalender-prenumeration.sql](supabase-kalender-prenumeration.sql) i Supabase SQL Editor.
+2. Skapa Edge-funktionen `calendar-feed` i Supabase Dashboard och klistra in [index.ts](supabase/functions/calendar-feed/index.ts). Stäng av **Verify JWT** enbart för den här funktionen och publicera. Kalenderappar skickar ingen HMT-session. Funktionen kontrollerar i stället den personliga länken vid varje hämtning. Den använder serverns inbyggda `SUPABASE_URL` och `SUPABASE_SERVICE_ROLE_KEY`. Lägg aldrig servernyckeln i webbplatsens filer.
+3. Öppna **Kalender → Synka kalendern → Skapa personlig länk**. Välj Apple Kalender eller kopiera länken. I [Google Kalender](https://support.google.com/calendar/answer/37100?hl=sv) lägger du till länken på datorn under **Andra kalendrar → + → Från webbadress** och väljer kalendern på Android. I [Outlook på webben](https://support.microsoft.com/sv-se/outlook/import-or-subscribe-to-a-calendar-in-outlook-com-or-outlook-on-the-web) väljer du **Lägg till kalender → Prenumerera från webben**. En filimport ger bara en ögonblicksbild.
+4. Kontrollera att en heldag och en tidsbestämd händelse visas. Tider tolkas i Europe/Stockholm och visas i mottagarens tidszon. Kalenderappen styr uppdateringsintervallet. Svar och redigering görs i HMT.
+
+Länken ger läsåtkomst till hela kalenderns rubriker, beskrivningar och datum, oavsett svar. Den delas med den kalenderleverantör du väljer och kan förekomma i serverloggar. Behandla den som ett lösenord. Vid läcka, välj **Stäng av länken på alla enheter**, skapa en ny och lägg till den på nytt. En avstängning hindrar framtida hämtningar men raderar inte sparade kopior.
+
 ### Aktivera redigering i ett befintligt projekt
 
 Om databasen redan finns: öppna **SQL Editor** i Supabase, skapa en ny fråga, klistra in hela innehållet i `supabase-bilder-och-borttagning.sql` och kör den. Det uppdaterar behörigheterna utan att ta bort inlägg, även om du redan har kört `supabase-redigera.sql`. I nya projekt ingår reglerna redan i `supabase.sql`.

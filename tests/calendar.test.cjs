@@ -121,7 +121,10 @@ async function setup({ initialEvents = [], failLoad = false, userId = 'user-1' }
       };
     }
   };
+  const banners = [new Element('button'), new Element('button')];
+  for (const banner of banners) banner.dataset = {};
   const document = {
+    querySelectorAll(selector) { return selector === '.upcoming-event' ? banners : []; },
     createElement(tag) { return new Element(tag); },
     querySelector(selector) { return elements.get(selector) || (elements.set(selector, new Element()), elements.get(selector)); }
   };
@@ -138,7 +141,7 @@ async function setup({ initialEvents = [], failLoad = false, userId = 'user-1' }
   calendar.setContext(client, { id: userId });
   await calendar.loadMonth();
   await new Promise((resolve) => setImmediate(resolve));
-  return { calendar, elements, events, inserts, updates, deletes, client };
+  return { calendar, banners, elements, events, inserts, updates, deletes, client };
 }
 
 function click(element) { return element.fire('click'); }
@@ -294,4 +297,57 @@ test('notis öppnar rätt händelse i en annan månad även med samma rubrik', a
   });
   await calendar.openById('b');
   assert.equal(elements.get('#event-detail-description').textContent, 'Andra');
+});
+
+test('båda bannrarna visar nästa händelse oavsett vald månad och döljs när kalendern är tom', async () => {
+  const { calendar, client, banners } = await setup();
+  let next = { id: 'later', title: 'Sommarfest', event_date: '2030-07-14', event_time: '18:30:00' };
+  const order = [];
+  let filter, start, count;
+  let reply = null;
+  const filters = {};
+  client.from = (table) => ({
+    select() { return this; },
+    eq(key, value) { filters[key] = value; return this; },
+    gte(column, value) { start = [column, value]; return this; },
+    or(value) { filter = value; return this; },
+    order(column, options) { order.push([column, options?.nullsFirst]); return this; },
+    limit(value) { count = value; return this; },
+    maybeSingle() { return { data: table === 'calendar_rsvps' ? reply : next }; }
+  });
+  await calendar.loadUpcoming();
+  assert.equal(start[0], 'event_date');
+  assert.match(filter, /^event_date\.gt\.\d{4}-\d{2}-\d{2},event_time\.is\.null,event_time\.gte\.\d{2}:\d{2}$/);
+  assert.ok(filter.startsWith('event_date.gt.' + start[1]));
+  assert.deepEqual(order.slice(0, 2), [['event_date', undefined], ['event_time', false]]);
+  assert.equal(count, 1);
+  for (const banner of banners) {
+    assert.equal(banner.hidden, false);
+    assert.equal(banner.dataset.eventId, 'later');
+    assert.match(banner.textContent, /Sommarfest.*14 juli 2030.*18:30/);
+  }
+  assert.deepEqual(filters, { event_id: 'later', user_id: 'user-1' });
+  reply = { response: 'yes' };
+  await calendar.loadUpcoming();
+  assert.ok(banners.every((banner) => banner.classList.contains('is-accepted') && banner.textContent.includes('Du kommer')));
+  reply.response = 'maybe';
+  next.event_time = null;
+  await calendar.loadUpcoming();
+  assert.ok(banners.every((banner) => !banner.classList.contains('is-accepted') && banner.textContent.includes('Hela dagen')));
+  next = null;
+  await calendar.loadUpcoming();
+  assert.ok(banners.every((banner) => banner.hidden && !banner.dataset.eventId));
+});
+
+test('ett sent svar efter utloggning visar inte bannern igen', async () => {
+  const { calendar, client, banners } = await setup();
+  let finish;
+  const query = { maybeSingle() { return new Promise((resolve) => { finish = resolve; }); } };
+  for (const method of ['select', 'gte', 'or', 'order', 'limit']) query[method] = () => query;
+  client.from = () => query;
+  const loading = calendar.loadUpcoming();
+  calendar.setContext(client, null);
+  finish({ data: { id: 'later', title: 'Fika', event_date: '2030-08-01' } });
+  await loading;
+  assert.ok(banners.every((banner) => banner.hidden && !banner.dataset.eventId));
 });

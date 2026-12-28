@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6fb">
   <title>HMT | Flöde</title>
-  <link rel="stylesheet" href="styles.css?v=calendar-sync-1">
+  <link rel="stylesheet" href="styles.css?v=reels-1">
   <script src="config.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" defer></script>
   <script src="rich-text.js" defer></script>
   <script src="calendar.js?v=calendar-sync-1" defer></script>
   <script src="films.js" defer></script>
-  <script src="app.js?v=calendar-sync-1" defer></script>
+  <script src="reels.js?v=2" defer></script>
+  <script src="app.js?v=reels-1" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -64,6 +65,7 @@
           <button class="sidebar-link is-active" type="button" data-page="feed" aria-current="page"><span>▦</span> Flödet<span class="nav-badge" data-notice-for="feed" hidden aria-label="Nytt i flödet"></span></button>
           <button class="sidebar-link" type="button" data-page="calendar"><span>▣</span> Kalender<span class="nav-badge" data-notice-for="calendar" hidden aria-label="Ny kalenderhändelse"></span></button>
           <button class="sidebar-link" type="button" data-page="films"><span>▰</span> Film<span class="nav-badge" data-notice-for="films" hidden aria-label="Ny filmrecension"></span></button>
+          <button class="sidebar-link" type="button" data-page="reels"><span aria-hidden="true">▶</span> Reels corner<span class="nav-badge" data-notice-for="reels" hidden aria-label="Nytt klipp"></span></button>
         </nav>
       </aside>
       <div class="feed-content">
@@ -71,6 +73,7 @@
           <button class="mobile-nav-button is-active" type="button" data-page="feed" aria-current="page">Flödet<span class="nav-badge" data-notice-for="feed" hidden aria-label="Nytt i flödet"></span></button>
           <button class="mobile-nav-button" type="button" data-page="calendar">Kalender<span class="nav-badge" data-notice-for="calendar" hidden aria-label="Ny kalenderhändelse"></span></button>
           <button class="mobile-nav-button" type="button" data-page="films">Film<span class="nav-badge" data-notice-for="films" hidden aria-label="Ny filmrecension"></span></button>
+          <button class="mobile-nav-button" type="button" data-page="reels">Reels corner<span class="nav-badge" data-notice-for="reels" hidden aria-label="Nytt klipp"></span></button>
         </nav>
         <section id="feed-page">
           <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Flödet<span class="heading-dot">.</span></h1><p>Senaste nytt från gänget.</p></div><div class="heading-spark" aria-hidden="true">↗</div></div>
@@ -133,6 +136,21 @@
           </div>
           <p id="films-error" class="form-message" role="alert" hidden></p>
           <div id="film-list" class="film-list" aria-live="polite"></div>
+        </section>
+        <section id="reels-page" hidden>
+          <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Reels corner<span class="heading-dot">.</span></h1><p>Klipp från gänget.</p></div><div class="heading-spark" aria-hidden="true">▶</div></div>
+          <form id="reel-form" class="composer">
+            <label for="reel-url">Dela ett klipp</label>
+            <p id="reel-help">Klistra in en länk från Instagram, YouTube eller TikTok.</p>
+            <input id="reel-url" type="url" required maxlength="2048" placeholder="https://…" aria-describedby="reel-help" autocomplete="off">
+            <textarea id="reel-caption" rows="2" maxlength="1000" placeholder="Skriv något om klippet (valfritt)" aria-label="Text till klippet"></textarea>
+            <div class="composer-bottom"><span id="reel-source" aria-live="polite"></span><button class="primary-button" type="submit">Publicera klipp ↗</button></div>
+            <p id="reel-error" class="form-message" role="alert" hidden></p>
+          </form>
+          <div class="feed-divider"><span>SENASTE KLIPPEN</span></div>
+          <p id="reels-notice" class="form-message" role="status" hidden></p>
+          <div id="reel-list"></div>
+          <button type="button" id="reels-more" class="secondary-button" hidden>Visa fler klipp</button>
         </section>
       </div>
     </section>

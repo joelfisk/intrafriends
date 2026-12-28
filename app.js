@@ -12,6 +12,7 @@ const composerEditor = window.HmtRichText.create({ label: 'Vad vill du dela?', p
 $('#post-editor').append(composerEditor.element);
 const calendarPage = window.HmtCalendar;
 const filmsPage = window.HmtFilms;
+const reelsPage = window.HmtReels?.create({ postHeader, addComments, showError });
 let activePage = 'feed';
 let previewUrl;
 let currentUser;
@@ -36,10 +37,13 @@ function showError(element, message) {
 }
 
 function showPage(page, eventId) {
+  if (activePage === 'reels' && page !== 'reels') reelsPage?.leave();
   activePage = page;
-  document.title = page === 'calendar' ? 'HMT | Kalender' : page === 'films' ? 'HMT | Film' : 'HMT | Flöde';
+  document.title = page === 'reels' ? 'HMT | Reels corner' : page === 'calendar' ? 'HMT | Kalender' : page === 'films' ? 'HMT | Film' : 'HMT | Flöde';
   $('#feed-page').hidden = page !== 'feed';
   $('#calendar-page').hidden = page !== 'calendar';
+  $('#reels-page').hidden = page !== 'reels';
+  if (page === 'reels') reelsPage?.load();
   $('#films-page').hidden = page !== 'films';
   document.querySelectorAll('[data-page]').forEach((button) => {
     const active = button.dataset.page === page;
@@ -382,10 +386,7 @@ function addPostEditor(card, top, post, text, image) {
   });
 }
 
-function renderPost(post) {
-  const card = document.createElement('article');
-  card.className = 'post-card';
-  if (card.dataset) card.dataset.postId = String(post.id);
+function postHeader(post) {
   const top = document.createElement('div');
   top.className = 'post-top';
   const identity = document.createElement('div');
@@ -396,6 +397,14 @@ function renderPost(post) {
   date.textContent = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(post.created_at));
   identity.append(name, date);
   top.append(avatar(post.author_name), identity);
+  return top;
+}
+
+function renderPost(post) {
+  const card = document.createElement('article');
+  card.className = 'post-card';
+  if (card.dataset) card.dataset.postId = String(post.id);
+  const top = postHeader(post);
   card.append(top);
   const text = document.createElement('p');
   text.className = 'post-text';
@@ -432,11 +441,7 @@ function renderPost(post) {
     likeButton.setAttribute('aria-pressed', liked ? 'true' : 'false');
     likeButton.textContent = `${liked ? '♥' : '♡'} ${post.likes.length}`;
   }
-  function updateCommentCount() {
-    commentCount.textContent = `${post.comments.length} ${post.comments.length === 1 ? 'kommentar' : 'kommentarer'}`;
-  }
   updateLikeUi();
-  updateCommentCount();
   likeButton.addEventListener('click', async () => {
     if (!currentUser) return;
     likeButton.disabled = true;
@@ -460,6 +465,15 @@ function renderPost(post) {
   actions.append(likeButton, commentCount);
   card.append(actions);
 
+  addComments(card, post, commentCount, 'post_comments');
+  return card;
+}
+
+function addComments(card, post, commentCount, table) {
+  function updateCommentCount() {
+    commentCount.textContent = `${post.comments.length} ${post.comments.length === 1 ? 'kommentar' : 'kommentarer'}`;
+  }
+  updateCommentCount();
   const comments = document.createElement('section');
   comments.className = 'comments';
   const commentList = document.createElement('div');
@@ -495,27 +509,31 @@ function renderPost(post) {
   commentSubmit.type = 'submit';
   commentSubmit.className = 'secondary-button';
   commentSubmit.textContent = 'Skicka';
+  const commentError = document.createElement('p');
+  commentError.className = 'form-message';
+  commentError.setAttribute('role', 'alert');
+  commentError.hidden = true;
   commentForm.append(commentInput, commentSubmit);
   commentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const content = commentInput.value.trim();
     if (!content || !currentUser) return;
+    showError(commentError, '');
     commentSubmit.disabled = true;
     try {
       const values = { post_id: post.id, content };
-      const { data, error } = await supabase.from('post_comments').insert(values).select('id, post_id, author_id, author_name, content, created_at').maybeSingle();
+      const { data, error } = await supabase.from(table).insert(values).select('id, post_id, author_id, author_name, content, created_at').maybeSingle();
       if (error) throw error;
       post.comments.push(data || { ...values, author_id: currentUser.id, author_name: displayName(currentUser), created_at: new Date().toISOString() });
       commentInput.value = '';
       renderComments();
       updateCommentCount();
     } catch {
-      commentInput.title = 'Kommentaren kunde inte sparas. Kontrollera att sociala tabellerna är aktiverade.';
+      showError(commentError, 'Kommentaren kunde inte sparas. Försök igen.');
     } finally { commentSubmit.disabled = false; }
   });
-  comments.append(commentForm);
+  comments.append(commentForm, commentError);
   card.append(comments);
-  return card;
 }
 
 function updateFeedSummary() {
@@ -582,6 +600,7 @@ async function setSession(session) {
   }
   viewVersion++;
   currentUser = session?.user;
+  reelsPage?.setContext(supabase, currentUser);
   if (!currentUser) {
     activePage = 'feed';
     calendarPage.setContext(supabase, null);
@@ -831,7 +850,8 @@ async function seedNotificationBaselines() {
   await Promise.all([
     checkForNewItems('feed', 'posts', 'author_id'),
     checkForNewItems('calendar', 'calendar_events', 'created_by'),
-    checkForNewItems('films', 'film_reviews', 'author_id')
+    checkForNewItems('films', 'film_reviews', 'author_id'),
+    checkForNewItems('reels', 'reels', 'author_id')
   ]);
 }
 
@@ -862,6 +882,7 @@ function startNotificationMonitoring() {
       checkForNewItems('feed', 'posts', 'author_id');
       checkForNewItems('calendar', 'calendar_events', 'created_by');
       calendarPage.loadUpcoming();
+      checkForNewItems('reels', 'reels', 'author_id');
       checkForNewItems('films', 'film_reviews', 'author_id');
       loadPersonalNotifications();
     }, 30000);
@@ -875,7 +896,7 @@ function stopNotificationMonitoring() {
     if (typeof supabase.removeChannel === 'function') supabase.removeChannel(realtimeChannel);
     realtimeChannel = undefined;
   }
-  ['feed', 'calendar', 'films'].forEach(clearPageNotice);
+  ['feed', 'calendar', 'films', 'reels'].forEach(clearPageNotice);
 }
 initialize();
 })();

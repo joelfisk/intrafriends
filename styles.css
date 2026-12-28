@@ -145,6 +145,21 @@ textarea:focus:not(:focus-visible) { outline: none; }
 #sync-url { width: 100%; margin-top: 10px; padding: 8px; }
 #sync-revoke { color: #ae3040; }
 #sync-message { margin-bottom: 0; color: var(--ink); }
+#reel-form label { font-weight: 700; }
+#reel-help, #reel-source { font-size: 12px; color: var(--muted); line-height: 1.5; }
+#reel-form input, #reel-form textarea { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fafbfe; color: var(--ink); }
+#reel-form textarea { resize: vertical; margin: 10px 0; }
+.reel-player { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 16px auto 10px; border: 0; border-radius: 12px; background: #f0f2f8; }
+.reel-player.vertical { max-width: 360px; aspect-ratio: 9 / 16; }
+.reel-player.instagram { height: 630px; max-width: 440px; }
+.reel-original { display: inline-block; color: var(--accent); font-size: 12px; font-weight: 700; text-decoration: none; padding: 6px 0; }
+.reel-original:hover { text-decoration: underline; }
+#reel-list .post-top button { flex-shrink: 0; margin-left: auto; }
+#reel-list .post-actions { flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#reel-list .like-button { padding: 8px 10px; font-size: 14px; }
+#reel-list .like-button.is-liked { background: #edf0ff; color: #3447cb; border-color: #aab5fb; }
+#reel-list .comment-count { margin-left: auto; }
+#reels-more { display: block; margin: 18px auto; }
 .calendar-page { min-width: 0; }
 .calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 28px 0 18px; }
 .calendar-month-controls, .calendar-toolbar-actions { display: flex; align-items: center; gap: 10px; }
@@ -342,4 +357,14 @@ textarea:focus:not(:focus-visible) { outline: none; }
 	.notification-panel { position: fixed; top: 58px; left: 12px; right: 12px; width: auto; }
 	.notification-heading { padding: 12px 14px 8px; }
 	.comment-form { align-items: stretch; }
+}
+@media (max-width: 480px) {
+  .mobile-section-nav { gap: 2px; }
+  .mobile-nav-button { font-size: 12px; padding: 4px 2px; }
+  #reels-page h1 { font-size: 34px; }
+  #reels-page .heading-spark { flex-shrink: 0; }
+  #reel-form input, #reel-form textarea { font-size: 16px; }
+  #reel-list .comment-count { width: 100%; margin-top: 5px; }
+  #reel-list .like-button { flex: 1; justify-content: center; padding: 8px 4px; }
+  .reel-player.instagram { height: 540px; }
 }

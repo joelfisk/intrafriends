@@ -13,6 +13,12 @@ En enkel, mobilanpassad sida för en privat grupp. Medlemmar loggar in med e-pos
 
 Stängd registrering är viktig: annars kan vem som helst skapa ett konto och läsa flödet. Alla inloggade medlemmar kan läsa alla inlägg och bilder. Bara den som skapade ett inlägg kan redigera eller ta bort det.
 
+### Aktivera Reels corner
+
+Kör [supabase-reels.sql](supabase-reels.sql) i Supabase SQL Editor för både nya och befintliga projekt. Publicera även `reels.js` tillsammans med webbplatsens övriga filer. Fliken använder egna tabeller för klipp, reaktioner och kommentarer. Endast inloggade medlemmar kan läsa och publicera. Den som delat ett klipp kan ta bort det tillsammans med alla tillhörande kommentarer och reaktioner.
+
+Klistra in en direktlänk från Instagram, YouTube eller TikTok och lägg till en valfri text. För korta TikTok-länkar försöker webbläsaren hämta videoadressen från TikTok. Om det misslyckas kan du kopiera den fullständiga adressen med `/video/` från webbläsaren. Videorna spelas upp hos respektive leverantör. När spelaren laddas ansluter besökarens webbläsare till den externa tjänsten. Öppna originallänken om klippet kräver inloggning eller saknar stöd för inbäddning.
+
 ### Prenumerera på HMT-kalendern
 
 1. Kontrollera att kalendern finns och att nya registreringar och anonym inloggning är avstängda. Kör [supabase-kalender-prenumeration.sql](supabase-kalender-prenumeration.sql) i Supabase SQL Editor.
@@ -75,7 +81,7 @@ Använd **aldrig** `service_role`, en secret key eller databaslösenordet i webb
 
 ## 3. Dela sidan med vänner
 
-Filerna måste publiceras på en webbserver för att vännerna ska kunna öppna sidan på sina mobiler. En möjlighet är [GitHub Pages](https://docs.github.com/pages/getting-started-with-github-pages/creating-a-github-pages-site): skapa ett repository via GitHubs webbplats, ladda upp `index.html`, `styles.css`, `app.js`, `rich-text.js`, `calendar.js`, `films.js` och `config.js`, och aktivera Pages i repositoryts inställningar. Ingen lokal installation krävs. Använd den HTTPS-adress som GitHub visar.
+Filerna måste publiceras på en webbserver för att vännerna ska kunna öppna sidan på sina mobiler. En möjlighet är [GitHub Pages](https://docs.github.com/pages/getting-started-with-github-pages/creating-a-github-pages-site): skapa ett repository via GitHubs webbplats, ladda upp `index.html`, `styles.css`, `app.js`, `rich-text.js`, `calendar.js`, `films.js`, `reels.js` och `config.js`, och aktivera Pages i repositoryts inställningar. Ingen lokal installation krävs. Använd den HTTPS-adress som GitHub visar.
 
 Själva webbplatsens kod och publika konfiguration kan vara offentliga. Inlägg och bilder ligger separat i Supabase och kräver inloggning. Kontrollera att SQL-reglerna är aktiverade och att registrering är avstängd innan adressen delas. Bilder visas via tidsbegränsade länkar; den som fått en sådan länk kan använda den tills den går ut, även efter utloggning.
 

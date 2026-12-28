@@ -1,0 +1,674 @@
+(() => {
+const $ = (selector) => document.querySelector(selector);
+const config = window.APP_CONFIG;
+const loading = $('#loading');
+const loginView = $('#login-view');
+const feedView = $('#feed-view');
+const setupView = $('#setup-view');
+const accountMenu = $('#account-menu');
+const headerNote = $('#header-note');
+const imageInput = $('#post-image');
+const composerEditor = window.HmtRichText.create({ label: 'Vad vill du dela?', placeholder: 'Vad händer?' });
+$('#post-editor').append(composerEditor.element);
+const calendarPage = window.HmtCalendar;
+const filmsPage = window.HmtFilms;
+let activePage = 'feed';
+let previewUrl;
+let currentUser;
+let supabase;
+let viewVersion = 0;
+let publishing = false;
+let realtimeChannel;
+let notificationTimer;
+
+function showView(view) {
+  loading.hidden = true;
+  loginView.hidden = view !== 'login';
+  feedView.hidden = view !== 'feed';
+  setupView.hidden = view !== 'setup';
+  accountMenu.hidden = view !== 'feed';
+  headerNote.hidden = view === 'feed';
+}
+
+function showError(element, message) {
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+function showPage(page) {
+  activePage = page;
+  document.title = page === 'calendar' ? 'HMT | Kalender' : page === 'films' ? 'HMT | Film' : 'HMT | Flöde';
+  $('#feed-page').hidden = page !== 'feed';
+  $('#calendar-page').hidden = page !== 'calendar';
+  $('#films-page').hidden = page !== 'films';
+  document.querySelectorAll('[data-page]').forEach((button) => {
+    const active = button.dataset.page === page;
+    button.classList.toggle('is-active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  clearPageNotice(page);
+  if (page === 'calendar') calendarPage.loadMonth();
+  if (page === 'films') filmsPage.loadReviews();
+}
+
+document.querySelectorAll('[data-page]').forEach((button) => {
+  button.addEventListener('click', () => showPage(button.dataset.page));
+});
+
+function resetImage() {
+  imageInput.value = '';
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = undefined;
+  $('#image-preview').removeAttribute('src');
+  $('#image-preview-wrap').hidden = true;
+}
+
+function displayName(user) {
+ return user?.email || 'Vän';
+}
+
+function avatar(name) {
+  const element = document.createElement('span');
+  element.className = 'avatar';
+  element.textContent = name.charAt(0).toLocaleUpperCase('sv-SE');
+  return element;
+}
+
+const imageExtensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+
+function validImage(file) {
+  return Boolean(imageExtensions[file.type]) && file.size <= 5 * 1024 * 1024;
+}
+
+async function removeStoredImage(path) {
+  try {
+    const { data, error } = await supabase.storage.from('post-images').remove([path]);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function sameImage(query, path) {
+  return path ? query.eq('image_path', path) : query.is('image_path', null);
+}
+
+function addPostEditor(card, top, post, text, image) {
+  const editButton = document.createElement('button');
+  editButton.type = 'button';
+  editButton.className = 'post-edit-button';
+  editButton.textContent = 'Redigera';
+  editButton.setAttribute('aria-label', 'Redigera ditt inlägg');
+  top.append(editButton);
+
+  const form = document.createElement('form');
+  form.className = 'post-edit-form';
+  form.hidden = true;
+  const textEditor = window.HmtRichText.create({ label: 'Inläggets text', placeholder: 'Skriv något...', className: 'post-edit-text' });
+  const imageControls = document.createElement('div');
+  imageControls.className = 'post-image-controls';
+  const imageTitle = document.createElement('span');
+  imageTitle.className = 'post-image-title';
+  imageTitle.textContent = 'Bild';
+  const imageFrame = document.createElement('div');
+  imageFrame.className = 'post-edit-image-frame';
+  const preview = document.createElement('img');
+  preview.className = 'post-edit-preview';
+  preview.alt = 'Bilden som visas i inlägget';
+  const imageFallback = document.createElement('p');
+  imageFallback.className = 'post-image-fallback';
+  imageFallback.textContent = 'Bilden kunde inte visas. Du kan ändå byta eller ta bort den.';
+  const removeImage = document.createElement('button');
+  removeImage.type = 'button';
+  removeImage.className = 'image-remove-button';
+  removeImage.textContent = '× Ta bort bild';
+  removeImage.setAttribute('aria-label', 'Ta bort bilden från inlägget');
+  imageFrame.append(preview, imageFallback, removeImage);
+  const imageActions = document.createElement('div');
+  imageActions.className = 'post-image-actions';
+  const imageLabel = document.createElement('label');
+  imageLabel.className = 'image-button';
+  const imageLabelText = document.createElement('span');
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.className = 'sr-only';
+  fileInput.accept = 'image/jpeg,image/png,image/webp,image/gif';
+  imageLabel.append(imageLabelText, fileInput);
+  const restoreImage = document.createElement('button');
+  restoreImage.type = 'button';
+  restoreImage.className = 'image-restore-button';
+  restoreImage.textContent = 'Återställ originalbild';
+  imageActions.append(imageLabel, restoreImage);
+  const imageState = document.createElement('p');
+  imageState.className = 'post-image-state';
+  imageState.setAttribute('aria-live', 'polite');
+  imageControls.append(imageTitle, imageFrame, imageActions, imageState);
+  let removeExisting = false;
+  let editPreviewUrl;
+  let previewRetryPath;
+  const message = document.createElement('p');
+  message.className = 'form-message';
+  message.setAttribute('role', 'alert');
+  message.hidden = true;
+  const actions = document.createElement('div');
+  actions.className = 'post-edit-actions';
+  const deleteButton = document.createElement('button');
+  deleteButton.type = 'button';
+  deleteButton.className = 'danger-button';
+  deleteButton.textContent = 'Ta bort inlägg';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'secondary-button';
+  cancel.textContent = 'Avbryt';
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'primary-button';
+  save.textContent = 'Spara';
+  actions.append(deleteButton, cancel, save);
+  form.append(textEditor.element, imageControls, message, actions);
+  card.append(form);
+
+  function clearPreview() {
+    fileInput.value = '';
+    if (editPreviewUrl) URL.revokeObjectURL(editPreviewUrl);
+    editPreviewUrl = undefined;
+  }
+
+  function updateImageControls() {
+    const newImage = Boolean(fileInput.files[0]);
+    const hasImage = newImage || Boolean(post.image_path && !removeExisting);
+    const imageSrc = newImage ? editPreviewUrl : hasImage ? post.image_url : null;
+    imageFrame.hidden = !hasImage;
+    preview.hidden = !imageSrc;
+    imageFallback.hidden = Boolean(imageSrc);
+    if (imageSrc) preview.src = imageSrc;
+    else preview.removeAttribute('src');
+    imageLabelText.textContent = hasImage ? 'Byt bild' : 'Lägg till bild';
+    restoreImage.hidden = !post.image_path || (!newImage && !removeExisting);
+    imageState.textContent = newImage ? 'Den nya bilden visas när du sparar.' : removeExisting && post.image_path ? 'Bilden tas bort när du sparar.' : !hasImage ? 'Ingen bild vald.' : '';
+    imageState.hidden = !imageState.textContent;
+  }
+
+  function setBusy(busy) {
+    save.disabled = busy;
+    cancel.disabled = busy;
+    deleteButton.disabled = busy;
+    textEditor.setDisabled(busy);
+    fileInput.disabled = busy;
+    removeImage.disabled = busy;
+    restoreImage.disabled = busy;
+  }
+
+  function closeEditor() {
+    clearPreview();
+    removeExisting = false;
+    form.hidden = true;
+    text.hidden = !post.content;
+    image.hidden = !post.image_url;
+    editButton.hidden = false;
+    showError(message, '');
+  }
+
+  editButton.addEventListener('click', () => {
+    if (publishing) return showError($('#post-error'), 'Vänta tills inlägget har publicerats innan du redigerar.');
+    textEditor.setContent(post.content || '', post.format_spans);
+    removeExisting = false;
+    previewRetryPath = undefined;
+    clearPreview();
+    updateImageControls();
+    text.hidden = true;
+    image.hidden = true;
+    editButton.hidden = true;
+    form.hidden = false;
+    textEditor.input.focus();
+  });
+  preview.addEventListener('error', async () => {
+    const failedSrc = preview.src;
+    const path = post.image_path;
+    if (!editPreviewUrl && path && path !== previewRetryPath) {
+      previewRetryPath = path;
+      try {
+        const { data } = await supabase.storage.from('post-images').createSignedUrl(path, 3600);
+        if (data?.signedUrl && !form.hidden && !editPreviewUrl && !removeExisting && post.image_path === path) {
+          post.image_url = data.signedUrl;
+          image.src = data.signedUrl;
+          preview.src = data.signedUrl;
+          return;
+        }
+      } catch {
+        // Visar ett alternativ om bildlänken inte kan förnyas.
+      }
+    }
+    if (!form.hidden && !removeExisting && preview.src === failedSrc) {
+      preview.hidden = true;
+      imageFallback.hidden = false;
+    }
+  });
+  cancel.addEventListener('click', () => {
+    closeEditor();
+    editButton.focus();
+  });
+  fileInput.addEventListener('change', () => {
+    if (editPreviewUrl) URL.revokeObjectURL(editPreviewUrl);
+    editPreviewUrl = undefined;
+    const file = fileInput.files[0];
+    if (!file) {
+      clearPreview();
+    } else if (!validImage(file)) {
+      clearPreview();
+      showError(message, 'Välj en JPG, PNG, WebP eller GIF som är högst 5 MB.');
+      updateImageControls();
+      return;
+    } else {
+      removeExisting = false;
+      editPreviewUrl = URL.createObjectURL(file);
+    }
+    showError(message, '');
+    updateImageControls();
+  });
+  removeImage.addEventListener('click', () => {
+    clearPreview();
+    removeExisting = Boolean(post.image_path);
+    showError(message, '');
+    updateImageControls();
+    if (!restoreImage.hidden) restoreImage.focus();
+    else fileInput.focus();
+  });
+  restoreImage.addEventListener('click', () => {
+    clearPreview();
+    removeExisting = false;
+    showError(message, '');
+    updateImageControls();
+    removeImage.focus();
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const { text: content, spans } = textEditor.getContent();
+    const file = fileInput.files[0];
+    const oldImage = post.image_path;
+    showError(message, '');
+    if (file && !validImage(file)) return showError(message, 'Välj en JPG, PNG, WebP eller GIF som är högst 5 MB.');
+    if (!content.trim() && !file && (!oldImage || removeExisting)) return showError(message, 'Skriv något eller välj en bild innan du sparar.');
+    if (Array.from(content).length > 2000) return showError(message, 'Inlägget är för långt. Texten får vara högst 2 000 tecken.');
+    if (!currentUser || currentUser.id !== post.author_id) return showError(message, 'Logga in med rätt konto för att redigera inlägget.');
+    setBusy(true);
+    let uploadedPath;
+    let canRemoveUploaded = false;
+    try {
+      let nextImage = removeExisting ? null : oldImage;
+      if (file) {
+        uploadedPath = `${currentUser.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`;
+        const { error } = await supabase.storage.from('post-images').upload(uploadedPath, file, { contentType: file.type });
+        if (error) throw error;
+        canRemoveUploaded = true;
+        nextImage = uploadedPath;
+      }
+      let query = supabase.from('posts').update({ content, format_spans: spans, image_path: nextImage }).eq('id', post.id).eq('author_id', currentUser.id).eq('revision', post.revision);
+      query = sameImage(query, oldImage);
+      // Vid nätverksfel kan uppdateringen ha gått igenom, så ta då inte bort den nya bilden.
+      canRemoveUploaded = false;
+      const { data, error } = await query.select('id, content, format_spans, image_path, revision').maybeSingle();
+      if (error || !data) {
+        canRemoveUploaded = !error && !data;
+        throw error || new Error('Inlägget har ändrats eller finns inte längre.');
+      }
+      post.content = data.content;
+      post.format_spans = data.format_spans;
+      post.revision = data.revision;
+      post.image_path = nextImage;
+      if (nextImage !== oldImage) post.image_url = undefined;
+      window.HmtRichText.render(text, post.content, post.format_spans);
+      closeEditor();
+      editButton.focus();
+      if (nextImage !== oldImage) {
+        image.hidden = true;
+        image.removeAttribute('src');
+        if (nextImage) {
+          let signed;
+          try {
+            ({ data: signed } = await supabase.storage.from('post-images').createSignedUrl(nextImage, 3600));
+          } catch {
+            signed = null;
+          }
+          if (signed?.signedUrl) {
+            post.image_url = signed.signedUrl;
+            image.src = signed.signedUrl;
+            image.hidden = false;
+          } else {
+            showError($('#feed-notice'), 'Inlägget sparades men bilden kunde inte visas. Ladda om sidan.');
+          }
+        }
+        if (oldImage && !await removeStoredImage(oldImage)) {
+          showError($('#feed-notice'), 'Inlägget sparades, men den gamla bilden kunde inte tas bort. Kontrollera Storage i Supabase.');
+        }
+      }
+    } catch {
+      const cleanupFailed = uploadedPath && canRemoveUploaded && !await removeStoredImage(uploadedPath);
+      showError(message, cleanupFailed
+        ? 'Ändringen sparades inte och den nya bilden kunde inte tas bort från lagringen. Kontrollera Storage i Supabase.'
+        : 'Det gick inte att bekräfta ändringen. Ladda om sidan och kontrollera inlägget innan du försöker igen.');
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  deleteButton.addEventListener('click', async () => {
+    if (!currentUser || currentUser.id !== post.author_id) return showError(message, 'Logga in med rätt konto för att ta bort inlägget.');
+    if (!window.confirm('Vill du ta bort inlägget? Det går inte att ångra.')) return;
+    showError(message, '');
+    setBusy(true);
+    try {
+      let query = supabase.from('posts').delete().eq('id', post.id).eq('author_id', currentUser.id).eq('revision', post.revision);
+      query = sameImage(query, post.image_path);
+      const { data, error } = await query.select('id, image_path').maybeSingle();
+      if (error || !data) throw error || new Error('Inlägget har ändrats eller finns inte längre.');
+      clearPreview();
+      card.remove();
+      updateFeedSummary();
+      if (data.image_path && !await removeStoredImage(data.image_path)) {
+        showError($('#feed-notice'), 'Inlägget togs bort, men bilden kunde inte tas bort. Kontrollera Storage i Supabase.');
+      }
+    } catch {
+      showError(message, 'Det gick inte att bekräfta borttagningen. Ladda om sidan och kontrollera inlägget.');
+    } finally {
+      setBusy(false);
+    }
+  });
+}
+
+function renderPost(post) {
+  const card = document.createElement('article');
+  card.className = 'post-card';
+  const top = document.createElement('div');
+  top.className = 'post-top';
+  const identity = document.createElement('div');
+  const name = document.createElement('strong');
+  name.textContent = post.author_name;
+  const date = document.createElement('time');
+  date.dateTime = post.created_at;
+  date.textContent = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(post.created_at));
+  identity.append(name, date);
+  top.append(avatar(post.author_name), identity);
+  card.append(top);
+  const text = document.createElement('p');
+  text.className = 'post-text';
+  window.HmtRichText.render(text, post.content, post.format_spans);
+  text.hidden = !post.content;
+  card.append(text);
+  const img = document.createElement('img');
+  img.className = 'post-image';
+  if (post.image_url) img.src = post.image_url;
+  img.hidden = !post.image_url;
+  img.alt = 'Bild i inlägget';
+  img.loading = 'lazy';
+  img.addEventListener('error', async () => {
+    if (!currentUser || !post.image_path) return;
+    const { data } = await supabase.storage.from('post-images').createSignedUrl(post.image_path, 3600);
+    if (data?.signedUrl && currentUser) {
+      post.image_url = data.signedUrl;
+      img.src = data.signedUrl;
+    }
+  }, { once: true });
+  if (currentUser?.id === post.author_id) addPostEditor(card, top, post, text, img);
+  card.append(img);
+  return card;
+}
+
+function updateFeedSummary() {
+  const feed = $('#feed');
+  const count = feed.querySelectorAll('.post-card').length;
+  $('#post-count').textContent = `${count} INLÄGG`;
+  if (!count) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    const title = document.createElement('strong');
+    title.textContent = 'Inga inlägg än';
+    const text = document.createElement('p');
+    text.textContent = 'Skriv ett inlägg eller dela en bild för att komma igång.';
+    empty.append(title, text);
+    feed.append(empty);
+  }
+}
+
+async function loadFeed() {
+  const version = viewVersion;
+  const feed = $('#feed');
+  feed.textContent = 'Hämtar inlägg ...';
+  const { data, error } = await supabase.from('posts').select('id, author_id, author_name, content, format_spans, image_path, revision, created_at').order('created_at', { ascending: false }).limit(100);
+  if (version !== viewVersion || !currentUser) return;
+  if (error) {
+    feed.textContent = ['42703', 'PGRST204'].includes(error.code) ? 'Databasen behöver uppdateras för textformatering. Följ instruktionerna i README.' : 'Det gick inte att hämta inläggen. Kontrollera anslutningen och försök igen.';
+    return;
+  }
+  const posts = await Promise.all(data.map(async (post) => {
+    if (!post.image_path) return post;
+    const { data: image } = await supabase.storage.from('post-images').createSignedUrl(post.image_path, 3600);
+    return { ...post, image_url: image?.signedUrl };
+  }));
+  if (version !== viewVersion || !currentUser) return;
+  feed.replaceChildren();
+  posts.forEach((post) => feed.append(renderPost(post)));
+  updateFeedSummary();
+}
+
+async function setSession(session) {
+  if (currentUser && session?.user?.id === currentUser.id && !feedView.hidden) {
+    currentUser = session.user;
+    return;
+  }
+  viewVersion++;
+  currentUser = session?.user;
+  if (!currentUser) {
+    activePage = 'feed';
+    calendarPage.setContext(supabase, null);
+    filmsPage.setContext(supabase, null);
+    showPage('feed');
+    $('#feed').replaceChildren();
+    $('#post-count').textContent = '';
+    showError($('#feed-notice'), '');
+    composerEditor.setContent('');
+    resetImage();
+    showView('login');
+    stopNotificationMonitoring();
+    return;
+  }
+  calendarPage.setContext(supabase, currentUser);
+  filmsPage.setContext(supabase, currentUser);
+  const name = displayName(currentUser);
+  $('#account-name').textContent = name;
+  $('#composer-avatar').textContent = name.charAt(0).toLocaleUpperCase('sv-SE');
+  showView('feed');
+  await loadFeed();
+  startNotificationMonitoring();
+}
+
+async function initialize() {
+  if (!config?.supabaseUrl || !config?.supabaseAnonKey) return showView('setup');
+  if (!window.supabase) {
+    showView('login');
+    showError($('#login-error'), 'Kunde inte ladda inloggningen. Kontrollera internetanslutningen och ladda om sidan.');
+    $('#login-form button').disabled = true;
+    return;
+  }
+  try {
+    supabase = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
+    supabase.auth.onAuthStateChange((_event, session) => {
+      // Undvik att anropa Supabase inifrån auth-callbacken.
+      setTimeout(() => setSession(session), 0);
+    });
+  } catch {
+    showView('login');
+    showError($('#login-error'), 'Det gick inte att ansluta. Kontrollera inställningarna och ladda om sidan.');
+  }
+}
+
+$('#login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  showError($('#login-error'), '');
+  try {
+    const { error } = await supabase.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+    if (error) showError($('#login-error'), 'Det gick inte att logga in. Kontrollera e-post och lösenord.');
+    else $('#password').value = '';
+  } catch {
+    showError($('#login-error'), 'Det gick inte att ansluta. Försök igen.');
+  } finally { button.disabled = false; }
+});
+
+$('#logout').addEventListener('click', async () => {
+  const { error } = await supabase.auth.signOut();
+  if (error) alert('Det gick inte att logga ut. Försök igen.');
+});
+
+imageInput.addEventListener('change', () => {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  const file = imageInput.files[0];
+  if (!file) return resetImage();
+  if (!validImage(file)) {
+    resetImage();
+    showError($('#post-error'), 'Välj en JPG, PNG, WebP eller GIF som är högst 5 MB.');
+    return;
+  }
+  showError($('#post-error'), '');
+  previewUrl = URL.createObjectURL(file);
+  $('#image-preview').src = previewUrl;
+  $('#image-preview-wrap').hidden = false;
+});
+$('#remove-image').addEventListener('click', resetImage);
+
+$('#post-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const { text: content, spans } = composerEditor.getContent();
+  const file = imageInput.files[0];
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  showError($('#post-error'), '');
+  if (document.querySelector('.post-edit-form:not([hidden])')) return showError($('#post-error'), 'Spara eller avbryt redigeringen innan du publicerar ett nytt inlägg.');
+  if (!content.trim() && !file) return showError($('#post-error'), 'Skriv något eller välj en bild först.');
+  if (Array.from(content).length > 2000) return showError($('#post-error'), 'Inlägget är för långt. Texten får vara högst 2 000 tecken.');
+  if (!currentUser) return showError($('#post-error'), 'Logga in igen för att publicera.');
+  if (publishing) return;
+  publishing = true;
+  button.disabled = true;
+  composerEditor.setDisabled(true);
+  imageInput.disabled = true;
+  $('#remove-image').disabled = true;
+  let imagePath;
+  let published = false;
+  let insertStarted = false;
+  try {
+    if (file) {
+      imagePath = `${currentUser.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`;
+      const { error } = await supabase.storage.from('post-images').upload(imagePath, file, { contentType: file.type });
+      if (error) throw error;
+    }
+    insertStarted = true;
+    const { error } = await supabase.from('posts').insert({ content, format_spans: spans, image_path: imagePath || null });
+    if (error) throw error;
+    published = true;
+    composerEditor.setContent('');
+    resetImage();
+    await loadFeed();
+  } catch {
+    if (imagePath && !insertStarted) await removeStoredImage(imagePath);
+    showError($('#post-error'), published ? 'Inlägget publicerades, men flödet kunde inte laddas om.' : 'Publiceringen kunde inte bekräftas. Ladda om sidan och kontrollera flödet innan du försöker igen.');
+  } finally {
+    publishing = false;
+    button.disabled = false;
+    composerEditor.setDisabled(false);
+    imageInput.disabled = false;
+    $('#remove-image').disabled = false;
+  }
+});
+
+function setPageNotice(page, visible) {
+  document.querySelectorAll(`[data-notice-for="${page}"]`).forEach((badge) => {
+    badge.hidden = !visible;
+  });
+}
+
+function clearPageNotice(page) {
+  setPageNotice(page, false);
+}
+
+function notificationKey(page) {
+  return `hmt-notice-baseline:${currentUser?.id || 'guest'}:${page}`;
+}
+
+function getNotificationBaseline(page) {
+  return localStorage.getItem(notificationKey(page)) || '';
+}
+
+function setNotificationBaseline(page, value) {
+  if (!value) return;
+  localStorage.setItem(notificationKey(page), value);
+}
+
+async function checkForNewItems(page, table, authorField) {
+  if (!supabase || !currentUser) return;
+  try {
+    const { data, error } = await supabase.from(table).select(`created_at, ${authorField}`).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (error || !data?.created_at) return;
+    const baseline = getNotificationBaseline(page);
+    if (!baseline) {
+      setNotificationBaseline(page, data.created_at);
+      return;
+    }
+    if (new Date(data.created_at).getTime() > new Date(baseline).getTime()) {
+      setNotificationBaseline(page, data.created_at);
+      if (data[authorField] !== currentUser.id && activePage !== page) setPageNotice(page, true);
+    }
+  } catch {
+    // Behåll notiserna vid tillfälliga anslutningsfel.
+  }
+}
+
+async function seedNotificationBaselines() {
+  await Promise.all([
+    checkForNewItems('feed', 'posts', 'author_id'),
+    checkForNewItems('calendar', 'calendar_events', 'created_by'),
+    checkForNewItems('films', 'film_reviews', 'author_id')
+  ]);
+}
+
+function handleRealtimeInsert(page, table, authorField, payload) {
+  const row = payload.new;
+  if (!row || row[authorField] === currentUser?.id) return;
+  if (activePage !== page) setPageNotice(page, true);
+  if (row.created_at) setNotificationBaseline(page, row.created_at);
+}
+
+function startNotificationMonitoring() {
+  if (!supabase || !currentUser) return;
+  if (realtimeChannel) return;
+  seedNotificationBaselines();
+  if (typeof supabase.channel === 'function') {
+    realtimeChannel = supabase.channel('hmt-content-notices');
+    realtimeChannel
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, (payload) => handleRealtimeInsert('feed', 'posts', 'author_id', payload))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'calendar_events' }, (payload) => handleRealtimeInsert('calendar', 'calendar_events', 'created_by', payload))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'film_reviews' }, (payload) => handleRealtimeInsert('films', 'film_reviews', 'author_id', payload))
+      .subscribe();
+  }
+  if (typeof clearInterval === 'function') clearInterval(notificationTimer);
+  if (typeof setInterval === 'function') {
+    notificationTimer = setInterval(() => {
+      checkForNewItems('feed', 'posts', 'author_id');
+      checkForNewItems('calendar', 'calendar_events', 'created_by');
+      checkForNewItems('films', 'film_reviews', 'author_id');
+    }, 30000);
+  }
+}
+
+function stopNotificationMonitoring() {
+  if (typeof clearInterval === 'function') clearInterval(notificationTimer);
+  notificationTimer = undefined;
+  if (realtimeChannel) {
+    if (typeof supabase.removeChannel === 'function') supabase.removeChannel(realtimeChannel);
+    realtimeChannel = undefined;
+  }
+  ['feed', 'calendar', 'films'].forEach(clearPageNotice);
+}
+initialize();
+})();

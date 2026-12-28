@@ -1,0 +1,65 @@
+# HMT
+
+En enkel, mobilanpassad sida för en privat grupp. Medlemmar loggar in med e-post och lösenord och kan dela text och bilder i ett gemensamt flöde, lägga till händelser i kalendern och hålla en gemensam lista med filmrecensioner. Det finns inga profilsidor.
+
+**Ingen installation av Node eller andra program behövs.** Webbplatsens filer är vanliga HTML-, CSS- och JavaScript-filer. För att inloggningen och det gemensamma flödet ska fungera behöver ni ett Supabase-projekt och en plats att publicera sidan på.
+
+## 1. Skapa databasen
+
+1. Skapa ett projekt på [Supabase](https://supabase.com/). Välj ett säkert databaslösenord och spara det på en säker plats.
+2. Öppna **SQL Editor**, skapa en ny fråga och klistra in innehållet i `supabase.sql`. Kör frågan. Den skapar flödet, kalendern, bildlagringen och regler som kräver inloggning.
+3. I **Authentication → Sign In / Providers** och inställningarna för användare: stäng av **nya registreringar** och **anonym inloggning**. Kontrollera att e-postinloggning är aktiverad. Inställningarnas namn och placering kan ändras av Supabase.
+4. Skapa sedan ett konto per vän i **Authentication → Users → Add user**. Ange e-post och lösenord och bekräfta e-postadressen om du skapar kontot manuellt. Dela lösenord på ett säkert sätt. E-postadressen visas som avsändare på inläggen.
+
+Stängd registrering är viktig: annars kan vem som helst skapa ett konto och läsa flödet. Alla inloggade medlemmar kan läsa alla inlägg och bilder. Bara den som skapade ett inlägg kan redigera eller ta bort det.
+
+### Aktivera redigering i ett befintligt projekt
+
+Om databasen redan finns: öppna **SQL Editor** i Supabase, skapa en ny fråga, klistra in hela innehållet i `supabase-bilder-och-borttagning.sql` och kör den. Det uppdaterar behörigheterna utan att ta bort inlägg, även om du redan har kört `supabase-redigera.sql`. I nya projekt ingår reglerna redan i `supabase.sql`.
+
+Via **Redigera** kan varje medlem ändra texten, byta eller ta bort bilden, eller ta bort hela sitt inlägg. Att ta bort ett inlägg kräver bekräftelse och går inte att ångra. Bilden raderas separat från lagringen efter att inlägget har uppdaterats eller tagits bort. Om det misslyckas visas en varning och bilden kan behöva tas bort manuellt i Supabase Storage. Vid avbrott kan bilder bli kvar utan koppling till inlägg; de är fortfarande tillgängliga för uppladdaren och projektets administratörer och kan behöva tas bort manuellt. Kontrollera inlägget innan du försöker igen efter ett nätverksfel.
+
+För att formatera text i nya eller befintliga inlägg, markera texten och välj **B** för fetstil, **I** för kursiv eller **Normal** för vanlig text. Texten får vara högst 2 000 tecken. Äldre inlägg med vanlig text visas som tidigare.
+
+Om databasen redan finns, kör också innehållet i `supabase-textformatering.sql` som en ny fråga i **SQL Editor**. Den lägger till ett fält för formatering utan att ändra befintliga inlägg. I nya projekt ingår detta redan i `supabase.sql`.
+
+### Aktivera kalendern i ett befintligt projekt
+
+Öppna **SQL Editor**, skapa en ny fråga, klistra in hela innehållet i `supabase-kalender.sql` och kör den. Den skapar kalendern utan att ändra inlägg eller bilder. I nya projekt ingår kalendern redan i `supabase.sql`.
+
+Alla inloggade medlemmar kan se och skapa händelser. Bara personen som skapade en händelse kan redigera eller ta bort den.
+
+### Aktivera Film i ett befintligt projekt
+
+Öppna **SQL Editor**, skapa en ny fråga, klistra in hela innehållet i `supabase-filmer.sql` och kör den. Den skapar filmlistan utan att ändra befintliga inlägg, bilder eller kalenderhändelser. Om du redan har kört en tidigare version av filmsidans SQL-fråga kör du den uppdaterade frågan igen; den gör även premiäråret valfritt. I nya projekt ingår tabellen redan i `supabase.sql`.
+
+Alla inloggade kan läsa recensioner och lägga till egna. Skaparen kan redigera eller ta bort sin recension. Listan kan sökas och filtreras efter genre och gruppens betyg. När TMDb-sökningen är aktiverad väljer man filmen därifrån; titel, omslag och genre fylls i automatiskt. Det enda man skriver själv är sitt betyg och sin recension. Äldre värden för premiärår, speltid, regissör och åldersgräns lämnas kvar i befintliga databastabeller men används inte av sidan.
+
+### Aktivera TMDb-sökning för filmaffischer
+
+Affischer söks från TMDb när en recension skapas eller redigeras. Om databasen redan finns, kör först den uppdaterade `supabase-filmer.sql`-frågan ovan så att posterna kan sparas.
+
+1. Skapa ett TMDb-konto och ansök om en **API Read Access Token** i kontots API-inställningar.
+2. I Supabase Dashboard öppnar du **Edge Functions → Deploy a new function → Via Editor**. Skapa en funktion med namnet `tmdb-movie-search` och ersätt startkoden med innehållet i `supabase/functions/tmdb-movie-search/index.ts`. Deploya funktionen och låt JWT-verifiering vara påslagen.
+3. I Supabase Dashboard öppnar du **Edge Function Secrets** och lägger till `TMDB_API_READ_ACCESS_TOKEN` med din token som värde. Token ska bara finnas där, aldrig i webbplatsens filer. Hemligheten läses direkt av funktionen när den körs.
+4. Ladda om sidan. I Film → Skriv recension söker du på titel och väljer rätt film från träffarna. TMDb fyller i titel, genre och omslag. Därefter fyller du i ert betyg och recensionen. Om sökningen inte fungerar kan du försöka igen senare; ett nytt filminlägg behöver ett valt TMDb-resultat.
+
+TMDb:s API är gratis för icke-kommersiellt bruk enligt deras [FAQ](https://developer.themoviedb.org/docs/faq), med krav på attribution. Film-sidan visar deras officiella logotyp och föreskrivna meddelande i avsnittet för filmkällor. Läs även [TMDb API-villkor](https://www.themoviedb.org/api-terms-of-use). Själva bilderna laddas från TMDb; sidan lagrar bara affischens sökväg. Affischreferensen upphör efter 179 dagar och rensas nästa gång Film-sidan öppnas. Då kan man söka upp filmen igen och välja ett nytt omslag.
+
+TMDb tillhandahåller inte Rotten Tomatoes-betyg, så Film-sidan samlar inte längre in eller visar Tomatometer/Popcornmeter. Rotten Tomatoes beskriver API- och datafeed-åtkomst som licensierad; vi använder därför ingen skrapning eller inofficiell API-nyckel. Se [Rotten Tomatoes licensinformation](https://www.rottentomatoes.com/help_desk/licensing) om ni vill ansöka om officiell dataåtkomst.
+
+## 2. Koppla sidan
+
+1. Hitta projektets **Project URL** och publika **publishable key** eller **anon key** i Supabases anslutnings- eller API-inställningar.
+2. Öppna `config.js` och klistra in värdena mellan citattecknen.
+3. Öppna `index.html` i webbläsaren för att prova. Internet behövs för anslutningen och inloggningsbiblioteket.
+
+Använd **aldrig** `service_role`, en secret key eller databaslösenordet i webbplatsens filer. Den publika nyckeln syns för alla som öppnar sidan; skyddet för innehållet kommer från databasreglerna och att registrering är avstängd.
+
+## 3. Dela sidan med vänner
+
+Filerna måste publiceras på en webbserver för att vännerna ska kunna öppna sidan på sina mobiler. En möjlighet är [GitHub Pages](https://docs.github.com/pages/getting-started-with-github-pages/creating-a-github-pages-site): skapa ett repository via GitHubs webbplats, ladda upp `index.html`, `styles.css`, `app.js`, `rich-text.js`, `calendar.js`, `films.js` och `config.js`, och aktivera Pages i repositoryts inställningar. Ingen lokal installation krävs. Använd den HTTPS-adress som GitHub visar.
+
+Själva webbplatsens kod och publika konfiguration kan vara offentliga. Inlägg och bilder ligger separat i Supabase och kräver inloggning. Kontrollera att SQL-reglerna är aktiverade och att registrering är avstängd innan adressen delas. Bilder visas via tidsbegränsade länkar; den som fått en sådan länk kan använda den tills den går ut, även efter utloggning.
+
+Supabase och webbhotellet kan ha begränsningar eller kostnader beroende på hur de används. Kontrollera deras aktuella villkor och ta regelbundet säkerhetskopior av innehåll ni vill behålla.

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6fb">
+  <title>HMT | Flöde</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous" defer></script>
+  <script src="rich-text.js" defer></script>
+  <script src="calendar.js" defer></script>
+  <script src="films.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#" aria-label="HMT, startsida"><span class="brand-mark">H</span> HMT<span class="brand-dot">.</span></a>
+      <div id="account-menu" class="account-menu" hidden>
+        <span class="account-label">Inloggad som <strong id="account-name"></strong></span>
+        <div class="notification-wrap">
+          <button id="notification-button" class="notification-button" type="button" aria-label="Personliga notiser" aria-expanded="false" aria-controls="notification-panel">
+            <span aria-hidden="true">♩</span><span id="notification-badge" class="notification-badge" hidden>0</span>
+          </button>
+          <div id="notification-panel" class="notification-panel" hidden>
+            <div class="notification-heading"><strong>Notiser</strong><button id="notification-mark-all" class="text-button" type="button">Markera alla som lästa</button></div>
+            <div id="notification-list" class="notification-list"></div>
+          </div>
+        </div>
+        <button id="logout" class="text-button" type="button">Logga ut <span aria-hidden="true">↗</span></button>
+      </div>
+      <span id="header-note" class="header-note">HMT / INTRANÄT</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-view" class="login-layout" hidden>
+      <div class="login-intro">
+        <span class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</span>
+        <h1>Håll koll på<br>vad som <em>händer.</em></h1>
+        <p>Inlägg, bilder och uppdateringar från gänget. Allt i ett flöde.</p>
+      </div>
+      <div class="login-card">
+        <div class="card-icon" aria-hidden="true">↗</div>
+        <p class="eyebrow">VÄLKOMMEN TILLBAKA</p>
+        <h2>Logga in</h2>
+        <p class="muted">Logga in för att se flödet.</p>
+        <form id="login-form">
+          <label for="email">E-postadress</label>
+          <input id="email" name="email" type="email" placeholder="du@exempel.se" autocomplete="username" required>
+          <label for="password">Lösenord</label>
+          <input id="password" name="password" type="password" placeholder="Ditt lösenord" autocomplete="current-password" required>
+          <button class="primary-button login-button" type="submit">Logga in <span aria-hidden="true">↗</span></button>
+          <p id="login-error" class="form-message" role="alert" hidden></p>
+        </form>
+        <p class="login-help">Behöver du ett konto? Fråga den som håller i sidan.</p>
+      </div>
+    </section>
+
+    <section id="feed-view" class="feed-layout" hidden>
+      <aside class="sidebar">
+        <nav class="section-nav" aria-label="Sidor">
+          <button class="sidebar-link is-active" type="button" data-page="feed" aria-current="page"><span>▦</span> Flödet<span class="nav-badge" data-notice-for="feed" hidden aria-label="Nytt i flödet"></span></button>
+          <button class="sidebar-link" type="button" data-page="calendar"><span>▣</span> Kalender<span class="nav-badge" data-notice-for="calendar" hidden aria-label="Ny kalenderhändelse"></span></button>
+          <button class="sidebar-link" type="button" data-page="films"><span>▰</span> Film<span class="nav-badge" data-notice-for="films" hidden aria-label="Ny filmrecension"></span></button>
+        </nav>
+      </aside>
+      <div class="feed-content">
+        <nav class="mobile-section-nav" aria-label="Sidor">
+          <button class="mobile-nav-button is-active" type="button" data-page="feed" aria-current="page">Flödet<span class="nav-badge" data-notice-for="feed" hidden aria-label="Nytt i flödet"></span></button>
+          <button class="mobile-nav-button" type="button" data-page="calendar">Kalender<span class="nav-badge" data-notice-for="calendar" hidden aria-label="Ny kalenderhändelse"></span></button>
+          <button class="mobile-nav-button" type="button" data-page="films">Film<span class="nav-badge" data-notice-for="films" hidden aria-label="Ny filmrecension"></span></button>
+        </nav>
+        <section id="feed-page">
+          <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Flödet<span class="heading-dot">.</span></h1><p>Senaste nytt från gänget.</p></div><div class="heading-spark" aria-hidden="true">↗</div></div>
+        <form id="post-form" class="composer">
+          <div class="composer-top"><span id="composer-avatar" class="avatar">V</span><div><strong>Nytt inlägg</strong><span>Skriv något eller lägg till en bild.</span></div></div>
+          <div id="post-editor"></div>
+          <div id="image-preview-wrap" class="image-preview" hidden><img id="image-preview" alt="Förhandsvisning av vald bild"><button id="remove-image" type="button" aria-label="Ta bort vald bild">×</button></div>
+          <div class="composer-bottom"><label class="image-button" for="post-image"><span aria-hidden="true">▧</span> Lägg till bild</label><input id="post-image" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><button class="primary-button" type="submit">Publicera <span aria-hidden="true">↗</span></button></div>
+          <p id="post-error" class="form-message" role="alert" hidden></p>
+        </form>
+        <div class="feed-divider"><span>SENASTE INLÄGGEN</span><span id="post-count"></span></div>
+        <p id="feed-notice" class="form-message" role="status" hidden></p>
+        <div id="feed" aria-live="polite"></div>
+        </section>
+        <section id="calendar-page" class="calendar-page" hidden>
+          <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Kalender<span class="heading-dot">.</span></h1><p>Gemensamma händelser.</p></div><div class="heading-spark" aria-hidden="true">▣</div></div>
+          <div class="calendar-toolbar">
+            <div class="calendar-month-controls"><button id="calendar-prev" class="calendar-arrow" type="button" aria-label="Föregående månad">‹</button><h2 id="calendar-month" aria-live="polite"></h2><button id="calendar-next" class="calendar-arrow" type="button" aria-label="Nästa månad">›</button></div>
+            <div class="calendar-toolbar-actions"><button id="calendar-today" class="secondary-button" type="button">Idag</button><button id="calendar-add" class="primary-button" type="button">+ Ny händelse</button></div>
+          </div>
+          <div class="calendar-weekdays" aria-hidden="true"><span>Mån</span><span>Tis</span><span>Ons</span><span>Tor</span><span>Fre</span><span>Lör</span><span>Sön</span></div>
+          <div id="calendar-grid" class="calendar-grid" aria-label="Kalender"></div>
+          <section class="calendar-agenda" aria-labelledby="calendar-agenda-heading">
+            <div class="agenda-heading"><h2 id="calendar-agenda-heading"></h2><button id="calendar-agenda-add" class="text-button" type="button">+ Lägg till</button></div>
+            <div id="calendar-agenda-list" aria-live="polite"></div>
+          </section>
+          <p id="calendar-error" class="form-message" role="alert" hidden></p>
+        </section>
+        <section id="films-page" class="films-page" hidden>
+          <div class="feed-heading"><div><p class="eyebrow"><span class="status-dot"></span> HMT / INTRANÄT</p><h1>Film<span class="heading-dot">.</span></h1><p>Filmer vi har sett och vad vi tyckte.</p></div><div class="heading-spark" aria-hidden="true">▰</div></div>
+          <div class="tmdb-credit" aria-label="Filmkällor och krediter"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB"><span><strong>Filmaffischer från TMDb.</strong> This product uses the TMDB API but is not endorsed or certified by TMDB.</span></div>
+          <div class="films-toolbar"><div><h2>Våra recensioner</h2><p id="film-count" class="film-count"></p></div><button id="film-add" class="primary-button" type="button">+ Skriv recension</button></div>
+          <div class="film-filters" aria-label="Sök och filtrera recensioner">
+            <label class="film-search"><span aria-hidden="true">⌕</span><input id="film-search" type="search" placeholder="Sök filmtitel eller recension" autocomplete="off"></label>
+            <label><span class="sr-only">Genre</span><select id="film-filter-genre"><option value="">Alla genrer</option></select></label>
+            <label><span class="sr-only">Minsta betyg från medlemmar</span><select id="film-filter-score"><option value="">Alla betyg</option><option value="9">9+ av 10</option><option value="7">7+ av 10</option><option value="5">5+ av 10</option></select></label>
+            <label><span class="sr-only">Sortering</span><select id="film-sort"><option value="newest">Senast recenserade</option><option value="rating">Högst betyg</option><option value="title">Titel A–Ö</option></select></label>
+          </div>
+          <p id="films-error" class="form-message" role="alert" hidden></p>
+          <div id="film-list" class="film-list" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+    <dialog id="event-dialog" class="event-dialog">
+      <form id="event-form" class="event-form">
+        <div class="event-dialog-heading"><div><p class="eyebrow">KALENDER</p><h2 id="event-dialog-title">Ny händelse</h2></div><button id="event-close" class="dialog-close" type="button" aria-label="Stäng">×</button></div>
+        <div id="event-details-view" class="event-details-view" hidden><p id="event-detail-date" class="event-detail-date"></p><p id="event-detail-description" class="event-detail-description"></p><p id="event-detail-author" class="event-detail-author"></p></div>
+        <div id="event-fields">
+          <label for="event-title">Vad händer?</label>
+          <input id="event-title" name="title" type="text" maxlength="120" placeholder="Till exempel: spelkväll" required>
+          <div class="event-date-row"><div><label for="event-date">Datum</label><input id="event-date" name="date" type="date" required></div><div><label for="event-time">Tid <span>(valfritt)</span></label><input id="event-time" name="time" type="time"></div></div>
+          <label for="event-details">Mer information <span>(valfritt)</span></label>
+          <textarea id="event-details" name="details" maxlength="1000" rows="3" placeholder="Plats, tider eller annat att veta"></textarea>
+        </div>
+        <p id="event-error" class="form-message" role="alert" hidden></p>
+        <div class="event-dialog-actions"><button id="event-delete" class="danger-button" type="button" hidden>Ta bort</button><button id="event-edit" class="secondary-button" type="button" hidden>Redigera</button><button id="event-cancel" class="secondary-button" type="button">Avbryt</button><button id="event-save" class="primary-button" type="submit">Spara händelse</button></div>
+      </form>
+    </dialog>
+    <dialog id="film-dialog" class="event-dialog film-dialog">
+      <form id="film-form" class="event-form">
+        <div class="event-dialog-heading"><div><p class="eyebrow">FILM</p><h2 id="film-dialog-title">Ny recension</h2></div><button id="film-close" class="dialog-close" type="button" aria-label="Stäng">×</button></div>
+        <section class="tmdb-lookup" aria-label="Hitta film och omslag från TMDB">
+          <label for="tmdb-search">Hitta film och omslag</label>
+          <div class="tmdb-search-row"><input id="tmdb-search" type="search" placeholder="Sök filmtitel på TMDB" autocomplete="off"><button id="tmdb-search-button" class="secondary-button" type="button">Sök</button></div>
+          <p id="tmdb-search-message" class="tmdb-search-message" role="status" hidden></p>
+          <div id="tmdb-results" class="tmdb-results" aria-live="polite"></div>
+          <div id="tmdb-selected" class="tmdb-selected" hidden><img id="tmdb-selected-poster" alt="Valt filmomslag"><span id="tmdb-selected-title"></span><button id="tmdb-clear" class="text-button" type="button">Välj annan film</button></div>
+        </section>
+        <div class="film-form-grid">
+          <div class="film-field-wide"><label for="film-title">Vald film</label><input id="film-title" name="movie_title" type="text" maxlength="160" placeholder="Sök och välj en film ovan" readonly required></div>
+          <div id="film-genre-display" class="film-field-wide film-selected-genre" hidden><span>Genre från TMDb</span><strong id="film-genre-value"></strong></div>
+          <div><label for="film-user-score">Vårt betyg <span>(1–10)</span></label><input id="film-user-score" name="user_rating" type="number" min="1" max="10" step="1" required></div>
+          <div class="film-field-wide"><label for="film-review">Recension</label><textarea id="film-review" name="review" maxlength="5000" rows="5" placeholder="Vad tyckte du om filmen?" required></textarea></div>
+        </div>
+        <p id="film-form-error" class="form-message" role="alert" hidden></p>
+        <div class="event-dialog-actions"><button id="film-delete" class="danger-button" type="button" hidden>Ta bort</button><button id="film-cancel" class="secondary-button" type="button">Avbryt</button><button id="film-save" class="primary-button" type="submit">Spara recension</button></div>
+      </form>
+    </dialog>
+    <section id="setup-view" class="setup-card" hidden><span class="brand-mark">H</span><h1>Koppla sidan.</h1><p>Sidan behöver kopplas till er databas innan ni kan logga in och dela inlägg.</p><p>Följ stegen i README-filen för att komma igång.</p></section>
+    <div id="loading" class="loading">Laddar ...</div>
+  </main>
+  <footer class="site-footer"><span>HMT / INTRANÄT</span></footer>
+</body>
+</html>
